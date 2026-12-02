@@ -1,7 +1,7 @@
 // Actual Chromium interactions with Pesto modules, using an explicit in-memory native-channel fixture.
 // Never calls Windows/AD. No browser installation/download. Same PESTO_* environment as web-dom-check.mjs.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -27,7 +27,7 @@ const errors = [];
 const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
 const check = async (label, run) => { if (filter && !filter.test(label)) return; checks++; try { await run(); console.log(`  ok   ${label}`); } catch (e) { failures++; console.error(`  FAIL ${label} — ${e.message}`); } };
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   const makePage = async (options = {}) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(5000);

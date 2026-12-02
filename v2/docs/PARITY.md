@@ -103,7 +103,7 @@ Les données normales vivent sous le profil local de l’opérateur, séparé pa
 | Compte AD précréé | Sélection explicite, nom/GUID/OU affichés avant Ajouter, aperçu puis plan liés au profil et à la configuration ; relecture et jonction sans AccountCreate | Aucun contournement Netjoin ; droits et réutilisation réelle à qualifier |
 | Acquittement motivé | Plan et confirmation exacte, motif, auteur natif ; événement séparé lié aux octets du reçu, preuves de fin d’activité, projection persistante | Ne transforme pas un résultat en succès ; les fichiers V1 restent intacts et l’exécutable V1 garde ses barrières |
 | Retrait Entra avant renommage hybride | Diagnostic frais local/distant, politique HybridOnly et consentement séparé ; journal avant l’unique retrait, relecture de l’état AD seul, effet conservé si la suite échoue | Windows/Entra natifs à qualifier ; aucun réenrôlement, rejeu ou reboot automatique |
-| Redémarrage réel après opération | Plan distinct, nom Windows courant prouvé, confirmation exacte, configuration/politiques revalidées, demande durable avant commande sans Force ; pas de seconde demande sur le même boot | Le parent reste en attente ou partiel89 ; nouveau boot requis ; Windows distant à qualifier |
+| Redémarrage réel après opération | Proposé dès la jonction ou le renommage effectué (fenêtre Redémarrer maintenant / Plus tard, puis bouton principal de l’écran) et depuis Interventions (confirmation détaillée) ; plan distinct, nom Windows courant prouvé, configuration/politiques revalidées, demande durable avant commande sans Force ; pas de seconde demande sur le même boot | Le parent reste en attente ou partiel89 ; nouveau boot requis ; Windows distant à qualifier |
 
 
 ## Politiques V1

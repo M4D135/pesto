@@ -176,7 +176,7 @@ export function render(main, ctx) {
     previewZone.querySelector('[data-act="other"]')?.addEventListener('click', () => { if (lastValues) compute(lastValues, true); });
     addButton.disabled = !cap.enabled;
     addHint.textContent = cap.enabled ? (preview.joinAccountMode === 'precreated'
-      ? `Le compte précréé ${preview.name} et son OU ont été relus par le moteur.` : `Le nom ${preview.name} est confirmé libre par le moteur.`) : cap.reason;
+      ? `Le compte précréé ${preview.name} et son OU ont été vérifiés.` : `Le nom ${preview.name} est libre.`) : cap.reason;
     expiryTimer = setTimeout(() => { if (alive) { computeToken++; setPreview(null); addHint.textContent = 'L’aperçu a expiré : vérifiez de nouveau le nom avant l’ajout.'; } },
       Math.min(2_147_483_647, Math.max(1, Date.parse(preview.expiresAt) - Date.now())));
   }
@@ -435,7 +435,7 @@ export function render(main, ctx) {
           ? 'Ce poste rejoindra le domaine avec le compte AD précréé affiché, dans son OU actuelle. Aucun nouveau compte, changement de propriétaire ou de droits ne sera demandé. Les règles Windows de réutilisation du compte restent applicables. Aucun redémarrage automatique.'
           : plan.reservationRequired === true
           ? 'Après cette confirmation, Pesto créera le compte ordinateur réservé dans l’OU indiquée, puis joindra ce poste avec ce nom. Si la jonction reste incertaine, le compte et son reçu seront conservés pour inspection. Aucun redémarrage automatique.'
-          : 'Le poste local rejoindra le domaine configuré avec le nom confirmé. Une seule exécution, sans redémarrage automatique.',
+          : 'Ce PC rejoindra le domaine sous ce nom. Vous choisirez ensuite quand le redémarrer.',
         targetKind: 'le nom du poste',
         confirmLabel: 'Confirmer la jonction',
       });
@@ -444,7 +444,6 @@ export function render(main, ctx) {
         paintReceipt(receiptMarkup(outcome.receipt), true);
         main.dispatchEvent(new Event('pesto-reservations-changed'));
         const result = receiptFeedback(outcome.receipt);
-        toast(result.text, { tone: result.tone });
         // An accepted join (even pending restart or uncertain) closes this screen for the session: the engine
         // would refuse a second join and that refusal would replace this receipt.
         if (outcome.receipt?.status !== 'refused') lockAfterJoin(outcome.receipt);
@@ -454,7 +453,7 @@ export function render(main, ctx) {
           restartStaged = true;
           previewZone.innerHTML = `<div class="name-preview"><b class="name mono">${esc(outcome.receipt.newName)}</b>
             <p class="muted">Nouveau nom de ce PC, actif après le redémarrage.</p></div>`;
-        }
+        } else toast(result.text, { tone: result.tone }); // the restart window says it otherwise: one message at a time
         // Only a confirmed result is re-read: an unconfirmed one triggers no follow-up call (identity changes at restart).
         if (result.confirmed) ctx.refreshSession().then(() => {
           if (!alive) return;
@@ -493,7 +492,7 @@ export function render(main, ctx) {
   function lockAfterJoin(receipt) {
     joinRequested = receipt ?? {};
     computeToken++;
-    for (const button of main.querySelectorAll('[data-form="join"] [type="submit"], [data-form="precreated"] [type="submit"]')) button.disabled = true;
+    for (const control of main.querySelectorAll('[data-form="join"] :is(input, select, button), [data-form="precreated"] :is(input, button)')) control.disabled = true;
     if (modeInput) modeInput.disabled = true;
   }
 

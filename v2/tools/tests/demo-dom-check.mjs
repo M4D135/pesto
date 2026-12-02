@@ -5,7 +5,7 @@
 //   node v2/tools/tests/demo-dom-check.mjs
 // These checks cover browser simulation, not native WebView2, UIA, production bridge or AD qualification.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -43,7 +43,7 @@ let checks = 0;
 const errors = [];
 const check = async (name, action) => { await action(); checks++; console.log(`OK ${name}`); };
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => errors.push(e.message));

@@ -6,7 +6,7 @@
 //   node v2/tools/tests/web-settings-rail-check.mjs
 // Ces contrôles couvrent la simulation Chromium, pas WebView2, UIA ni la qualification native.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -71,7 +71,7 @@ const FLASH_RECORDER = () => {
 };
 
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
 
   // One isolated browser context per page: its own storage, its own simulated world.
   async function openPage({ address = '#/parametres', theme = 'light', motion = 'reduced', width = 1440, height = 1000, forced = false } = {}) {
@@ -80,7 +80,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.route('**/*', async (route) => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('Requête externe inattendue : ' + route.request().url()); await route.abort(); }
     });
     await page.addInitScript(({ theme, motion }) => {
@@ -125,11 +125,19 @@ try {
   };
   // Keyboard modality first, so the focus given by the page matches :focus-visible as it would after a key press.
   const keyboardFocus = async (page, selector) => { await page.keyboard.press('Shift'); await page.locator(selector).evaluate((el) => el.focus()); };
-  // Read once the style has settled (reduced motion still runs 1 ms transitions, applied on the next frame).
-  const outline = async (page, selector) => { await frames(page); return page.locator(selector).evaluate((el) => {
-    const css = getComputedStyle(el);
-    return [css.outlineStyle, css.outlineWidth, css.outlineColor, css.outlineOffset].join(' ');
-  }); };
+  // Read once the style has settled: reduced motion still runs 1 ms transitions, and a loaded runner once returned
+  // their first frame (« solid 3px », the initial width). Settled = the same value on three frames in a row.
+  const outline = (page, selector) => page.locator(selector).evaluate((el) => new Promise((done) => {
+    const read = () => { const css = getComputedStyle(el); return [css.outlineStyle, css.outlineWidth, css.outlineColor, css.outlineOffset].join(' '); };
+    let last = read(), same = 0, waited = 0;
+    const tick = () => {
+      const now = read();
+      same = now === last ? same + 1 : 0;
+      last = now;
+      if (same >= 2 || ++waited > 120) done(now); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
   const inView = (page, selector) => page.evaluate((selector) => {
     const main = document.querySelector('main').getBoundingClientRect();
     const box = document.querySelector(selector).getBoundingClientRect();
@@ -193,7 +201,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.route('**/*', async (route) => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('Requête externe inattendue : ' + route.request().url()); await route.abort(); }
     });
     try {

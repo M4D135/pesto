@@ -33,7 +33,7 @@ export function receiptActionsMarkup(receipt, session) {
   const ack = canAcknowledgeReceipt(receipt, session), restart = canRestartReceipt(receipt, session);
   const evidence = receipt.acknowledgement;
   return `${ack || restart ? `<div class="row-actions">
-    ${restart ? `<button class="btn sm" type="button" data-act="prepare-restart">${icon('power')}Préparer le redémarrage</button>` : ''}
+    ${restart ? `<button class="btn sm" type="button" data-act="prepare-restart">${icon('power')}Redémarrer maintenant</button>` : ''}
     ${ack ? `<button class="btn ghost sm" type="button" data-act="prepare-acknowledgement">${icon('eye')}Acquitter sans valider</button>` : ''}</div>` : ''}
     ${ack ? '<p class="muted small">L’acquittement enregistre votre décision motivée. Il conserve le résultat réel, sans relancer ni valider l’opération.</p>' : ''}
     ${ack && v1Mode(receipt.mode) ? '<p class="muted small">Pour ce reçu V1, seule la décision Pesto V2 est enregistrée. Le fichier V1 et les barrières de l’ancien Pesto restent inchangés.</p>' : ''}
@@ -157,7 +157,7 @@ export function stageRestart(receipt, ctx, { button, hint, isActive }) {
       current = result.receipt;
       const accepted = current.restartRequest.status === 'accepted';
       say(result.message, !accepted);
-      toast(result.message, { tone: accepted ? 'ok' : 'warn' });
+      if (!accepted) toast(result.message, { tone: 'warn' });
     } catch (error) {
       if (isActive()) { say(errorText(error), true); toast(errorText(error), { tone: 'alert' }); }
     } finally {

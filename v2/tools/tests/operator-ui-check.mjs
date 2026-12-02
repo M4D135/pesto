@@ -1,6 +1,6 @@
 // Real UI modules in Chromium with a declared memory-only backend. Never executes AD, SMB or Windows.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -38,12 +38,12 @@ async function check(label, run) {
   catch (error) { failures++; console.error('FAIL ' + label + ': ' + error.message); }
 }
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   async function pageFor(kind, options = {}) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } }); page.setDefaultTimeout(5000);
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('External request: ' + route.request().url()); await route.abort(); }
     });
     await page.goto(origin + '/fixture');
@@ -177,21 +177,21 @@ try {
     assert.equal(await page.locator('.k-dlg').count(), 0); assert.equal((await countCalls(page, 'receipts.acknowledge')).length, 0);
   });
   for (const status of ['accepted', 'uncertain', 'refused']) await scenario('Redémarrage ' + status + ' : demande séparée, parent toujours en attente', 'receipts', { result: { status } }, async page => {
-    await parent(page).getByRole('button', { name: 'Préparer le redémarrage', exact: true }).click(); const d = await typeTarget(page);
+    await parent(page).getByRole('button', { name: 'Redémarrer maintenant', exact: true }).click(); const d = await typeTarget(page);
     assert.equal(await d.locator('.k-cw-target b').innerText(), 'PC-OLD'); assert.match(await d.innerText(), /sans forcer/);
     assert.equal((await countCalls(page, 'receipts.restart')).length, 0);
     await d.locator('[data-id="confirm"]').click(); await parent(page).locator('[data-restart-request]').waitFor();
     assert.equal(await parent(page).getAttribute('data-status'), 'pendingRestart'); assert.doesNotMatch(await parent(page).innerText(), /redémarrage réussi/i);
     assert.equal((await countCalls(page, 'receipts.restart')).length, 1);
-    if (status !== 'refused') assert.equal(await parent(page).getByRole('button', { name: 'Préparer le redémarrage', exact: true }).count(), 0);
+    if (status !== 'refused') assert.equal(await parent(page).getByRole('button', { name: 'Redémarrer maintenant', exact: true }).count(), 0);
   });
   await scenario('Redémarrage : cible étrangère refusée avant confirmation', 'receipts', { plan: { targetComputer: 'OTHER', confirmationName: 'OTHER' } }, async page => {
-    await parent(page).getByRole('button', { name: 'Préparer le redémarrage', exact: true }).click(); await parent(page).getByRole('alert').waitFor();
+    await parent(page).getByRole('button', { name: 'Redémarrer maintenant', exact: true }).click(); await parent(page).getByRole('alert').waitFor();
     assert.equal((await countCalls(page, 'receipts.restart')).length, 0);
   });
   await scenario('Résultat partiel 89 : redémarrage séparé sans déplacement ni résolution du parent', 'receipts',
     { receipt: { kind: 'renameMove', code: '89', status: 'uncertain' } }, async page => {
-      await parent(page).getByRole('button', { name: 'Préparer le redémarrage', exact: true }).click(); const d = await typeTarget(page);
+      await parent(page).getByRole('button', { name: 'Redémarrer maintenant', exact: true }).click(); const d = await typeTarget(page);
       assert.match(await d.innerText(), /résultat partiel 89 reste conservé/); assert.match(await d.innerText(), /ne relance pas le déplacement/);
       await d.locator('[data-id="confirm"]').click(); await parent(page).locator('[data-restart-request]').waitFor();
       assert.equal(await parent(page).getAttribute('data-status'), 'uncertain');

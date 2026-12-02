@@ -304,7 +304,8 @@ try {
         }, { kind, status });
         const toasts = await page.locator('.toasts').innerText();
         assert.doesNotMatch(toasts, /terminé/);
-        if (status === 'pendingRestart') assert.match(toasts, /redémarrez le poste pour terminer/);
+        // A join or a rename waiting for its restart says so in the restart window, not in a notification as well.
+        if (status === 'pendingRestart') (kind === 'move' ? assert.match : assert.doesNotMatch)(toasts, /redémarrez le poste pour terminer/);
         if (status === 'uncertain') assert.match(toasts, /résultat incertain/);
         if (status === 'refused') assert.match(toasts, /refusé/);
         if (kind === 'rename' && status !== 'succeeded') {
@@ -343,8 +344,8 @@ try {
       assert.equal(await main.evaluate((el) => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }), true);
       assert.equal((await calls('receipts.prepareRestart')).length, 0);
       await dialog.locator('[data-id="restart"]').click(); await dialog.waitFor({ state: 'hidden' });
-      await page.locator('.toasts').getByText(/Demande de redémarrage acceptée/).waitFor();
-      assert.match(await main.innerText(), /Redémarrage demandé/);
+      await main.filter({ hasText: 'Redémarrage demandé' }).waitFor();
+      assert.doesNotMatch(await page.locator('.toasts').innerText(), /redémarrage/i);
       assert.equal(await main.isDisabled(), true);
       assert.match(await hint.innerText(), /Demande de redémarrage acceptée/);
       const card = page.locator('[data-zone="receipt"] .receipt-card');
@@ -361,11 +362,12 @@ try {
       await dialog.locator('[data-id="later"]').click(); await dialog.waitFor({ state: 'hidden' });
       assert.equal((await calls('receipts.prepareRestart')).length, 0);
       assert.equal(await main.isEnabled(), true);
-      // Editing the form afterwards must not take the restart away from the main button.
-      if (kind === 'join') { await page.locator('[data-form="join"] [name="service"]').fill('ADM'); assert.match(await main.innerText(), /Redémarrer maintenant/); }
+      // The join form is frozen once the join is requested; the main button keeps the restart.
+      if (kind === 'join') assert.equal(await page.locator('[data-form="join"] [name="service"]').isDisabled(), true);
+      assert.match(await main.innerText(), /Redémarrer maintenant/);
       await main.click(); await dialog.waitFor();
       await dialog.locator('[data-id="restart"]').click();
-      await page.locator('.toasts').getByText(/Demande de redémarrage acceptée/).waitFor();
+      await main.filter({ hasText: 'Redémarrage demandé' }).waitFor();
       assert.equal((await calls('receipts.restart')).length, 1);
       assert.equal((await calls('operation.execute')).length, 1);
     } finally { await page.close(); }
@@ -415,7 +417,7 @@ try {
       await zone.locator('[role="alert"]').waitFor();
       assert.match(await zone.innerText(), /reçu.*plan confirmé/i);
       assert.equal(await page.locator('[data-zone="receipt"] .receipt-card').count(), 0);
-      assert.doesNotMatch(await page.locator('.toasts').innerText(), /confirmé.{0,4} par le moteur/);
+      assert.doesNotMatch(await page.locator('.toasts').innerText(), /effectué.{0,2} et vérifié/);
       const calls = await page.evaluate(() => window.fixture.calls);
       assert.equal(calls.filter(c => c.op === 'operation.execute').length, 1);
       assert.equal(calls.filter(c => (c.op === 'computer.inspect' && c.args.computer !== 'NOUVEAU-PC')).length, kind === 'join' ? 0 : 1);
@@ -429,9 +431,9 @@ try {
         await selectComputer(page); await preview(page, 'rename'); await confirm(page, 'apply');
         await page.locator(`[data-zone="receipt"] [data-status="${status}"]`).waitFor();
         const summary = await page.locator('.toasts').innerText();
-        if (status === 'succeeded') assert.match(summary, /confirmé par le moteur/);
+        if (status === 'succeeded') assert.match(summary, /effectué et vérifié/);
         else {
-          assert.doesNotMatch(summary, /confirmé par le moteur/);
+          assert.doesNotMatch(summary, /effectué et vérifié/);
           assert.equal(await page.locator('[data-act="domove"]').count(), 0);
           assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => (c.op === 'computer.inspect' && c.args.computer !== 'NOUVEAU-PC')).length), 1);
         }

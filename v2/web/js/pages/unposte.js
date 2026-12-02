@@ -485,7 +485,7 @@ export function render(main, ctx) {
       preparing.className = 'muted small';
       preparing.setAttribute('role', 'status');
       preparing.setAttribute('aria-busy', 'true');
-      preparing.textContent = 'Vérification Windows, AD et Entra en cours. Un diagnostic temporaire peut être nécessaire sur le poste ; le renommage attend votre confirmation.';
+      preparing.textContent = 'Vérification du poste avant confirmation. Un diagnostic temporaire peut s’y exécuter.';
       rpreview.append(preparing);
       try {
         const plan = await ctx.call('operation.prepare', { kind, computer: target.name, previewId });
@@ -508,7 +508,7 @@ export function render(main, ctx) {
         };
         const outcome = await confirmAndExecute(guardedCall, plan, {
           title: `Confirmer le ${plan.kind === 'renameMove' ? 'renommage et déplacement' : 'renommage'}`,
-          message: 'Une seule exécution, liée à cet aperçu. Aucun redémarrage automatique.',
+          message: 'Le nouveau nom sera actif après un redémarrage, que vous déciderez ensuite.',
           targetKind: 'le nouveau nom',
           confirmLabel: 'Confirmer le renommage',
         });
@@ -517,14 +517,15 @@ export function render(main, ctx) {
           addReceipt(outcome.receipt);
           staleResults();
           const result = receiptFeedback(outcome.receipt);
-          toast(result.text, { tone: result.tone });
+          let staged = false;
           renamePreview = null;
           paintPreview();
           if (result.confirmed) { busy = false; select(outcome.receipt?.newName ?? target.name, false); }
           else {
             requireFreshInspection(result.text);
             // As in V1, the main button now offers the restart of the computer just renamed.
-            if (stageRestart(outcome.receipt, ctx, { button: apply, hint: rhint, isActive })) {
+            staged = stageRestart(outcome.receipt, ctx, { button: apply, hint: rhint, isActive });
+            if (staged) {
               const done = outcome.receipt.kind === 'renameMove' ? 'Renommage et déplacement effectués' : 'Renommage effectué';
               identity.innerHTML = `${identityHeading(done, pill('warn', 'Redémarrage en attente', { icon: 'power' }))}
                 <p role="status"><strong class="mono">${esc(outcome.receipt.computer)}</strong> → <strong class="mono">${esc(outcome.receipt.newName)}</strong> : le nouveau nom sera actif après le redémarrage.</p>`;
@@ -532,6 +533,8 @@ export function render(main, ctx) {
                 <b class="name mono">${esc(outcome.receipt.newName)}</b></span></div>`;
             }
           }
+          // The restart window already says the result: one message at a time.
+          if (!staged) toast(result.text, { tone: result.tone });
           paintMove();
         } else if (outcome.reason === 'cancelled' && selected === selectionToken && token === renameToken) {
           // Preparation consumed the preview. The next click obtains a fresh name and asks for confirmation again.

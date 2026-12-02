@@ -6,7 +6,7 @@
 // PESTO_WEB_ROOT serves another copy of web/ (used to show these checks fail on an older tree).
 // These checks cover browser simulation, not native WebView2, UIA, production bridge or AD qualification.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -99,7 +99,7 @@ const visibleTip = (page, selector) => page.evaluate((sel) => {
 }, selector);
 
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
 
   // ---------- Ajouter : formulaires masqués par l’attribut hidden ----------
   const hiddenState = (page, form) => page.evaluate((f) => {

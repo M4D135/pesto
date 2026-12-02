@@ -1,6 +1,6 @@
 // Real Pesto recovery/coordination components in Chromium. Declared in-memory backend; no AD/SMB/HTTP outside localhost.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -35,12 +35,12 @@ async function check(label, run) {
   catch (error) { failures++; console.error('FAIL ' + label + ': ' + error.message); }
 }
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   async function pageFor(kind = 'reservations', mode = 'live') {
     const page = await browser.newPage({ viewport: { width: 1450, height: 1100 } });
     page.setDefaultTimeout(5000); page.on('pageerror', (e) => errors.push(e.message));
     await page.route('**/*', async (route) => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('External request: ' + route.request().url()); await route.abort(); }
     });
     await page.goto(origin + '/fixture');

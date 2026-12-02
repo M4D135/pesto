@@ -7,7 +7,7 @@
 //   node v2/tools/tests/gui-join-check.mjs
 // These checks cover browser simulation, not native WebView2, UIA, production bridge or AD qualification.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -65,7 +65,7 @@ async function openPage() {
 const optionTexts = (select) => select.evaluate((s) => [...s.options].map((o) => o.text));
 
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
 
   for (const [id, form] of [['ajouter', 'join'], ['noms', 'preview']]) {
     const { page, go, sim } = await openPage();

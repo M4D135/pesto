@@ -5,7 +5,7 @@
 //   node v2/tools/tests/gui-follow-check.mjs
 // These checks cover browser simulation, not native WebView2, UIA, production bridge or AD qualification.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -46,7 +46,7 @@ const check = async (name, fn) => {
   catch (e) { failures += 1; console.error(`  FAIL ${name} — ${e.message}`); }
 };
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   // 1000x700 is the reference small window where the audit saw the defects.
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, colorScheme: 'light' });
   page.setDefaultTimeout(5000);

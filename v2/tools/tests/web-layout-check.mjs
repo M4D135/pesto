@@ -1,7 +1,7 @@
 // Real Chromium geometry regression for Pesto form actions. Local installed browser only, no download/Windows/AD.
 // PESTO_PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs PESTO_CHROMIUM_PATH=/usr/bin/google-chrome node tools/tests/web-layout-check.mjs
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer } from "./inprocess-server.mjs";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, extname, isAbsolute, resolve, sep } from "node:path";
@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{try{const file=resolve(web,"."+(new U
 await new Promise(done=>server.listen(0,"127.0.0.1",done));
 let browser,checks=0,failures=0;
 try{
- browser=await chromium.launch({headless:true,executablePath});
+ browser=server.attach(await chromium.launch({headless:true,executablePath}));
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await page.addInitScript(()=>localStorage.setItem("pesto.prefs.v1",JSON.stringify({theme:"light",motion:"reduced"})));
  await page.goto(`http://127.0.0.1:${server.address().port}`);

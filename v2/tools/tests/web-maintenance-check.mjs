@@ -1,7 +1,7 @@
 // Actual Pesto forms/dialogs in Chromium, with a declared native-host fixture.
 // This exercises payloads and confirmation order; it never accesses Windows/AD, the network or SMB.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -36,7 +36,7 @@ const check = async (label, run) => {
 };
 
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   async function makePage({ fresh = false, distribution = false, local = false, invalid = false, pendingSettings = false, failSettings = false, session = {}, address = '#/parametres' } = {}) {
     const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
     page.setDefaultTimeout(6000);
@@ -45,7 +45,7 @@ try {
     // every other console error, and every external request, still fails the suite.
     page.on('console', (message) => { if (message.type() === 'error' && !message.text().includes('net::ERR_NO_BUFFER_SPACE')) errors.push(message.text()); });
     await page.route('**/*', async (route) => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('Unexpected external request: ' + route.request().url()); await route.abort(); }
     });
     await page.addInitScript(({ fresh, distribution, local, invalid, pendingSettings, failSettings, session }) => {
@@ -1121,7 +1121,7 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error' && !message.text().includes('net::ERR_NO_BUFFER_SPACE')) errors.push(message.text()); });
     await page.route('**/*', async (route) => {
-      if (route.request().url().startsWith(origin + '/')) await route.continue();
+      if (route.request().url().startsWith(origin + '/')) await route.fallback();
       else { errors.push('Unexpected external request: ' + route.request().url()); await route.abort(); }
     });
     try {

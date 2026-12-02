@@ -64,7 +64,9 @@ Préparer ensuite le lot et relire chaque ligne. Le mode pilote limite la prépa
 
 ## 6. Lire le résultat et préparer la suite
 
-Consulter les reçus dans **Interventions** et les détails dans le journal. Un résultat accepté avec redémarrage requis reste en attente ; le redémarrage constitue une action distincte. Après redémarrage, lancer explicitement la vérification proposée. Un résultat incertain ou partiel reste visible et n’est jamais rejoué automatiquement.
+Une fois la jonction ou le renommage effectué, Pesto ouvre la fenêtre **Redémarrer maintenant / Plus tard**. Le redémarrage reste une demande distincte : rien ne redémarre sans ce clic et aucune application n’est fermée de force. Après **Plus tard**, le bouton principal de l’écran propose **Redémarrer maintenant** ; le reçu le propose aussi dans **Interventions**.
+
+Consulter les reçus dans **Interventions** et les détails dans le journal. Tant que le poste n’a pas redémarré, le résultat reste en attente. Après redémarrage, lancer explicitement la vérification proposée. Un résultat incertain ou partiel reste visible et n’est jamais rejoué automatiquement.
 
 Si le renommage a réussi mais que le déplacement reste à effectuer, utiliser le parcours de reprise proposé par le reçu après vérification de l’identité. Une nouvelle tentative est préparée et confirmée séparément. Un acquittement motivé conserve le résultat historique ; il ne le transforme pas en succès.
 

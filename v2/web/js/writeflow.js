@@ -42,7 +42,7 @@ export function receiptMarkup(r) {
       <span class="k">OU du plan</span><span class="v mono">${esc(r.targetOU || '—')}</span>
       <span class="k">Message</span><span class="v">${esc(r.message ?? '')}</span>
     </div>
-    ${r.restartRequired ? `<p class="muted small">${icon('power')} Redémarrage requis pour terminer l’opération : Pesto ne redémarre aucun poste implicitement.</p>` : ''}
+    ${r.restartRequired ? `<p class="muted small">${icon('power')} Redémarrage nécessaire pour terminer : Pesto ne redémarre aucun poste sans votre accord.</p>` : ''}
   </article>`;
 }
 
@@ -51,7 +51,7 @@ export function receiptFeedback(receipt) {
   const action = KIND_LABEL[receipt?.kind] || 'Opération';
   const ending = ['renameMove', 'attributes'].includes(receipt?.kind) ? 's' : ['rename', 'move'].includes(receipt?.kind) ? '' : 'e';
   if (receipt?.mode === 'simulation' && receipt.status === 'simulated') return { confirmed: true, tone: 'info', text: `${action} simulé${ending} : aucun effet réel.` };
-  if (receipt?.status === 'succeeded' && receipt.restartRequired !== true) return { confirmed: true, tone: 'ok', text: `${action} confirmé${ending} par le moteur.` };
+  if (receipt?.status === 'succeeded' && receipt.restartRequired !== true) return { confirmed: true, tone: 'ok', text: `${action} effectué${ending} et vérifié${ending}.` };
   if (receipt?.status === 'pendingRestart' || (receipt?.status === 'succeeded' && receipt.restartRequired === true)) return { confirmed: false, tone: 'ok', text: `${action} effectué${ending} : redémarrez le poste pour terminer.` };
   if (receipt?.status === 'refused') return { confirmed: false, tone: 'alert', text: `${action} refusé${ending}. Consultez le reçu avant toute nouvelle action.` };
   return { confirmed: false, tone: 'warn', text: `${action} : résultat incertain. Vérifiez l’état dans Interventions ; aucune suite automatique.` };
@@ -114,7 +114,6 @@ export async function confirmAndExecute(call, plan, { title, message, targetKind
     targetDetail: plan.targetOU || undefined,
     changes: [...(changes ?? [
       { label: 'Poste', before: plan.computer, after: plan.newName || plan.computer },
-      ...(plan.kind === 'rename' || plan.kind === 'renameMove' ? [{ label: 'Nom', after: plan.newName }] : []),
       ...(plan.kind === 'move' || plan.kind === 'renameMove' || plan.kind === 'join' ? [{ label: 'OU de destination', after: plan.targetOU }] : []),
     ]), ...entra.changes],
     checks: entra.checks,

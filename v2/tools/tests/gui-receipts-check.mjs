@@ -6,7 +6,7 @@
 //   node v2/tools/tests/gui-receipts-check.mjs
 // These checks cover browser simulation, not native WebView2, UIA, production bridge or AD qualification.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer } from './inprocess-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
@@ -50,7 +50,7 @@ const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ')
 const RAW_CODES = /\b(pendingRestart|simulated|succeeded|uncertain|refused|rename|renameMove|ready)\b/;
 
 try {
-  browser = await chromium.launch({ headless: true, executablePath });
+  browser = server.attach(await chromium.launch({ headless: true, executablePath }));
   // Fresh page = fresh in-memory simulation world.
   const open = async (motion = 'full') => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });

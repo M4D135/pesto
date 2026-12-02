@@ -32,14 +32,14 @@ export function attributeChangesMarkup(changes) {
 
 export function render(main, ctx) {
   const computer = String(ctx.params?.computer ?? '').toUpperCase();
-  main.innerHTML = `<div class="page"><header class="page-header reveal"><div class="head-row"><span class="page-icon">${icon('file')}</span>
-    <div class="titles"><h1 class="gradient-text">Attributs AD</h1><p class="subtitle">Description, emplacement et responsable : aperçu exact, confirmation du poste et relecture après écriture.</p></div></div>
-    <div class="actions"><a class="btn ghost" href="#/unposte">${icon('arrow-left')}Retour à Un poste</a><button class="btn" type="button" data-read>${icon('refresh')}Relire les attributs</button></div></header>
-    <section class="card reveal spot" data-identity aria-live="polite"><p class="muted">Lecture du poste…</p></section>
+  main.innerHTML = `<div class="page suivi-page attr-page"><header class="page-header reveal"><div class="head-row"><span class="page-icon">${icon('file')}</span>
+    <div class="titles"><h1 class="gradient-text">Attributs AD</h1><p class="subtitle">Description, emplacement et responsable du poste.</p></div></div>
+    <div class="actions"><a class="btn ghost" href="#/unposte">${icon('chevronRight', 'suivi-back')}Retour à Un poste</a><button class="btn" type="button" data-read>${icon('refresh')}Relire les attributs</button></div></header>
+    <div class="attr-workspace"><section class="card reveal spot" data-identity aria-live="polite"><p class="muted">Lecture du poste…</p></section>
     <section class="card reveal spot"><div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Valeurs à modifier</h3></div>
       <p class="muted small">Cochez uniquement les attributs à modifier. Une valeur vide cochée demande un effacement. Les espaces sont conservés ; aucun renommage ni déplacement ne sera demandé.</p>
       <form class="k-form" data-values></form><div class="row-actions"><button class="btn primary" data-prepare type="button" disabled>${icon('eye')}Préparer le diff</button></div>
-      <div data-plan aria-live="polite"></div></section><section data-result aria-live="polite"></section></div>`;
+      <div data-plan aria-live="polite"></div></section></div><section data-result aria-live="polite"></section></div>`;
   applyVars(main); const stop = reveal(main);
   const identity = main.querySelector('[data-identity]'), form = main.querySelector('[data-values]');
   const readButton = main.querySelector('[data-read]'), prepareButton = main.querySelector('[data-prepare]');
@@ -131,8 +131,9 @@ export function render(main, ctx) {
       inspection = source; inspectionSession = session;
       identity.innerHTML = `<div class="card-head"><span class="card-icon">${icon('shield')}</span><h3>${esc(source.computer)}</h3><span class="meta">${pill('info', 'Identité relue')}</span></div>
         <div class="kv-grid">${[['GUID AD', source.computerGuid], ['OU', source.ou], ['Domaine', source.domain], ['Contrôleur', source.dc], ['Lecture', formatDateTime(source.collectedAt)]].map(([k,v]) => `<span class="k">${esc(k)}</span><span class="v mono">${esc(v)}</span>`).join('')}</div>`;
-      form.innerHTML = keys.map(k => field({ name: `edit-${k}`, label: `Modifier ${labels[k]}`, type: 'switch' })
-        + field({ name: k, label: labels[k], value: source.values[k], maxLength: 1024, mono: k === 'managedBy' })).join('');
+      form.innerHTML = keys.map(k => `<div class="attr-editor">
+        ${field({ name: `edit-${k}`, label: `Modifier ${labels[k]}`, type: 'switch' })}
+        ${field({ name: k, label: labels[k], value: source.values[k], maxLength: 1024, mono: k === 'managedBy' })}</div>`).join('');
       cleanDraft = draft();
       if (!writable()) planZone.innerHTML = `<p class="muted">${esc(cap.reason || 'Cette session permet uniquement la lecture des attributs.')}</p>`;
       applyVars(form);

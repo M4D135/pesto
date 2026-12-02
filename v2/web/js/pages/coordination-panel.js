@@ -5,7 +5,7 @@ import { refusal } from '../refusal.js';
 import { confirmWrite } from '../kit/index.js';
 
 export function coordinationMarkup() {
-  return `<section class="card reveal spot" data-coordination hidden>
+  return `<section class="card reveal spot op-panel" data-coordination hidden>
     <div class="card-head"><span class="card-icon">${icon('lock')}</span><h3>Registre de coordination</h3></div>
     <div data-coordination-info class="kv-grid"></div>
     <p class="muted small">Enregistrez d’abord les paramètres. Le dossier ne sera contacté qu’à votre demande ; les verrous existants restent conservés.</p>

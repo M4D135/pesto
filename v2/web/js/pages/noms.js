@@ -1,6 +1,7 @@
 // Noms disponibles : calculateur d’aperçu branché sur names.preview. Le pont ne propose aucun nom si la lecture est
 // incomplète (complete !== true) : l’écran affiche alors explicitement « inconnu », sans suggestion.
 import { icon } from '../icons.js';
+import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, formatDateTime } from '../ui.js';
 import { field, createForm, pill, copyButton, bindCopy } from '../kit/index.js';
 
@@ -11,20 +12,20 @@ const TYPES = [
 ];
 
 function layout() {
-  return `<div class="page">
+  return `<div class="page operator-page op-names">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('star')}</span>
         <div class="titles"><h1 class="gradient-text">Noms disponibles</h1>
           <p class="subtitle">Le nom se calcule dès que le site et le service sont sélectionnés.</p></div></div>
     </header>
-    <div class="grid">
-      <section class="card span-5 reveal spot">
+    <div class="op-pair">
+      <section class="card reveal spot">
         <div class="card-head"><span class="card-icon">${icon('settings')}</span><h3>Recherche</h3></div>
         <form class="k-form" novalidate data-form="preview"></form>
       </section>
-      <section class="card span-7 reveal spot" data-zone="result">
-        <div class="card-head"><span class="card-icon">${icon('sparkles')}</span><h3>Aperçu calculé</h3></div>
-        <p class="muted">Choisissez un site et un service pour afficher le nom disponible.</p>
+      <section class="card reveal spot" data-zone="result">
+        <div class="card-head"><span class="card-icon">${icon('sparkles')}</span><h3>Aperçu du nom</h3><span class="meta" data-preview-state></span></div>
+        <div data-preview-body aria-live="polite"><p class="muted">Choisissez un site et un service pour afficher le nom disponible.</p></div>
       </section>
     </div>
   </div>`;
@@ -36,20 +37,23 @@ function resultMarkup(p) {
       Relancez la recherche pour vérifier quels noms sont libres.</p>`;
   }
   const expiry = formatDateTime(p.expiresAt);
-  return `<div class="name-preview" role="status">
+  return `<div class="name-preview">
     <b class="name mono">${esc(p.name)}</b>
     <div class="kv-grid">
-      <span class="k">OU de destination</span><span class="v mono">${esc(p.ou ?? '—')}</span>
+      <span class="k">OU de destination</span><span class="v mono">${ouMarkup(p.ou ?? '—')}</span>
       <span class="k">Noms libres trouvés</span><span class="v">${esc(p.availableCount ?? '—')}</span>
-      <span class="k">Source</span><span class="v">${esc(p.source ?? 'inconnue')}</span>
-      <span class="k">Valide jusqu’à</span><span class="v">${esc(expiry ?? 'inconnue')}</span>
     </div>
     <div class="row-actions">
       ${copyButton(p.name, { label: 'Copier le nom' })}
       <button class="btn" type="button" data-act="other">${icon('refresh')}Un autre nom</button>
     </div>
-    <p class="muted small">Cet aperçu expire à l’heure indiquée ; après expiration, un nouveau calcul est nécessaire.
-      ${p.source === 'simulation' ? 'Aperçu simulé : aucun contact avec un annuaire réel.' : ''}</p>
+    <details class="op-details"><summary>Détails de l’aperçu</summary>
+      <div class="kv-grid">
+        <span class="k">Valide jusqu’à</span><span class="v">${esc(expiry ?? 'inconnue')}</span>
+        <span class="k">Source</span><span class="v">${esc(p.source ?? 'inconnue')}</span>
+      </div>
+    </details>
+    ${p.source === 'simulation' ? '<p class="muted small">Aperçu simulé, sans contact avec l’annuaire réel.</p>' : ''}
   </div>`;
 }
 
@@ -64,7 +68,8 @@ export function render(main, ctx) {
   let sitesToken = 0;
 
   const formHost = main.querySelector('[data-form="preview"]');
-  const result = main.querySelector('[data-zone="result"]');
+  const result = main.querySelector('[data-preview-body]');
+  const state = main.querySelector('[data-preview-state]');
 
   formHost.innerHTML = [
     field({ name: 'type', label: 'Type de poste', type: 'radio', options: TYPES, value: 'P', required: true, width: 'full' }),
@@ -135,6 +140,7 @@ export function render(main, ctx) {
   formHost.addEventListener('change', (e) => {
     if (!['type', 'site', 'service', 'computer'].includes(e.target.name)) return;
     latest++; lastArgs = null;
+    state.replaceChildren();
     result.innerHTML = e.target.name === 'computer'
       ? '<p class="muted">Calculez le nom pour le poste indiqué.</p>'
       : '<p class="muted">En attente du site et du service.</p>';
@@ -147,20 +153,20 @@ export function render(main, ctx) {
     if (!form.validate()) return;
     const my = ++latest;
     lastArgs = { type: values.type, site: values.site, service: values.service, computer: values.computer || undefined, alternative };
+    state.replaceChildren();
     result.innerHTML = '<p class="muted" aria-busy="true">Recherche d’un nom libre…</p>';
     try {
       const p = await ctx.call('names.preview', lastArgs);
       if (!alive || my !== latest) return;
-      result.innerHTML = `<div class="card-head"><span class="card-icon">${icon('sparkles')}</span><h3>Aperçu calculé</h3>
-        <span class="meta">${p.complete === true ? pill('ok', 'Nom libre confirmé', { icon: 'check' }) : pill('warn', 'Lecture incomplète', { icon: 'alert' })}</span></div>
-        ${resultMarkup(p)}`;
+      state.innerHTML = p?.complete === true ? pill('ok', 'Nom libre confirmé', { icon: 'check' }) : pill('warn', 'Lecture incomplète', { icon: 'alert' });
+      result.innerHTML = resultMarkup(p);
       bindCopy(result);
       result.querySelector('[data-act="other"]')?.addEventListener('click', () => compute(values, true));
       announce(p?.complete === true ? `Nom proposé : ${p.name}.` : 'Lecture incomplète : aucun nom proposé.');
     } catch (err) {
       if (!alive || my !== latest) return;
-      result.innerHTML = `<div class="card-head"><span class="card-icon">${icon('alert')}</span><h3>Calcul refusé</h3></div>
-        <p class="muted" role="alert">${esc(errorText(err))}</p>`;
+      state.innerHTML = pill('warn', 'Calcul refusé', { icon: 'alert' });
+      result.innerHTML = `<p class="muted" role="alert">${esc(errorText(err))}</p>`;
       announce(`Calcul refusé : ${errorText(err)}`, { assertive: true });
     }
   }
@@ -170,5 +176,5 @@ export function render(main, ctx) {
   ]);
 
   loadSites();
-  return () => { alive = false; latest++; stops.forEach((stop) => stop()); };
+  return () => { alive = false; latest++; form.destroy(); stops.forEach((stop) => stop()); };
 }

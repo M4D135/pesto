@@ -60,17 +60,17 @@ function receiptCard(r, liveSession = false, moveEnabled = false, session = null
   const canVerify = liveSession && r.mode !== 'simulation' && r.kind !== 'offlineJoin' && !legacyAttributes && ['pendingRestart', 'uncertain'].includes(r.status) && !r.resolutionChildReceiptId;
   const canPrepareMove = canPrepareRemainingMove(r, liveSession, moveEnabled);
   const ack = r.acknowledged ? ` ${pill('off', 'Acquittée', { icon: 'eye' })}` : '';
-  return `<article class="card reveal spot" data-receipt="${esc(r.id)}" data-status="${esc(r.status)}" data-mode="${esc(r.mode)}">
+  return `<article class="card reveal spot" data-receipt="${esc(r.id)}" data-tone="${tone}" data-status="${esc(r.status)}" data-mode="${esc(r.mode)}">
     <div class="card-head"><span class="card-icon">${icon(r.mode === 'simulation' ? 'sparkles' : 'shield')}</span>
       <h3>${esc(KIND_LABEL[r.kind] ?? r.kind)} · ${esc(r.computer)}${r.newName && r.newName !== r.computer ? ` → ${esc(r.newName)}` : ''}</h3>
       <span class="meta">${pill(tone, label, { icon: ic })}${ack}</span></div>
-    <div class="kv-grid">
-      <span class="k">Reçu</span><span class="v mono">${esc(r.id)}</span>
-      <span class="k">Heure</span><span class="v">${esc(formatDateTime(r.time) ?? 'inconnue')}</span>
-      <span class="k">Mode</span><span class="v">${r.mode === 'simulation' ? 'Simulation (aucun effet réel)' : esc(r.mode ?? 'inconnu')}</span>
-      <span class="k">OU</span><span class="v mono">${esc(r.targetOU || '—')}</span>
-      <span class="k">Message</span><span class="v">${esc(r.message ?? '')}</span>
-    </div>
+    <p class="receipt-message">${esc(r.message ?? '')}</p>
+    <dl class="receipt-facts">
+      <div><dt>Reçu</dt><dd class="mono">${esc(r.id)}</dd></div>
+      <div><dt>Heure</dt><dd>${esc(formatDateTime(r.time) ?? 'inconnue')}</dd></div>
+      <div><dt>Mode</dt><dd>${r.mode === 'simulation' ? 'Simulation (aucun effet réel)' : esc(r.mode ?? 'inconnu')}</dd></div>
+      <div class="receipt-ou"><dt>OU</dt><dd class="mono">${esc(r.targetOU || '—')}</dd></div>
+    </dl>
     ${r.kind === 'attributes' ? attributeChangesMarkup(r.attributeChanges) : ''}
     ${legacyAttributes ? '<p class="muted small">Ce reçu attributs V1 reste consultable. La vérification V2 ne transforme pas une preuve historique V1.</p>' : ''}
     <div class="row-actions">${copyButton(r.id, { label: 'Copier l’identifiant' })}
@@ -96,18 +96,18 @@ function persistentNote(meta) {
 }
 
 function layout(query) {
-  return `<div class="page">
+  return `<div class="page suivi-page interventions-page">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('activity')}</span>
         <div class="titles"><h1 class="gradient-text">Interventions</h1>
           <p class="subtitle">Reçus lus du moteur. Un résultat incertain n’est jamais rejoué automatiquement.</p></div></div>
-      <div class="actions"><button class="btn" type="button" data-act="refresh">${icon('refresh')}Rafraîchir</button></div>
     </header>
-    <section class="card reveal spot">
+    <section class="card reveal spot suivi-filter">
       <div class="card-head"><span class="card-icon">${icon('search')}</span><h3>Filtrer</h3></div>
       <form class="k-form" novalidate data-form="q">
-        <div class="k-field"><input class="input mono" type="search" name="query" placeholder="nom, reçu, statut…" value="${esc(query)}" aria-label="Filtrer les interventions"></div>
+        <div class="k-field"><input class="input" type="search" name="query" placeholder="Nom du poste, identifiant du reçu, statut…" value="${esc(query)}" aria-label="Filtrer les interventions"></div>
       </form>
+      <button class="btn" type="button" data-act="refresh">${icon('refresh')}Rafraîchir</button>
     </section>
     <div data-zone="list" aria-busy="true" aria-live="polite"><p class="muted">Lecture des reçus…</p></div>
     ${reservationMarkup()}

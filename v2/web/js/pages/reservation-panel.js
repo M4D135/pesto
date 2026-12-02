@@ -1,6 +1,7 @@
 // Durable reservation recovery. Loading this panel reads local receipts only; every directory inspection and
 // every action is an explicit click. A prepared action is confirmed by its exact name and sent once.
 import { icon } from '../icons.js';
+import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, errorText, announce, formatDateTime } from '../ui.js';
 import { refusal } from '../refusal.js';
 import { confirmWrite, pill } from '../kit/index.js';
@@ -15,7 +16,7 @@ const identity = ['id', 'name', 'computer', 'domain', 'dc', 'targetOU'];
 const sameIdentity = (a, b) => identity.every((key) => typeof a?.[key] === 'string' && a[key] === b?.[key]);
 
 export function reservationMarkup() {
-  return `<section class="card reveal spot" data-reservations hidden>
+  return `<section class="card reveal spot op-panel" data-reservations hidden>
     <div class="card-head"><span class="card-icon">${icon('shield')}</span><h3>Réservations AD conservées</h3>
       <span class="meta"><button class="btn ghost sm" type="button" data-reservation-refresh>${icon('refresh')}Relire les reçus</button></span></div>
     <p class="muted small">Une réservation conservée se vérifie avant toute reprise. Fermer Pesto ou annuler une confirmation ne supprime aucun compte.</p>
@@ -30,12 +31,17 @@ function card(record) {
   return `<article class="reservation-entry" data-reservation="${esc(record.id)}">
     <div class="row-actions"><strong class="mono">${esc(record.name)}</strong>${pill(tone, labels[state] ?? record.state ?? 'État inconnu')}</div>
     <div class="kv-grid">
-      <span class="k">Reçu</span><span class="v mono">${esc(record.id)}</span>
-      <span class="k">Poste lors de la réservation</span><span class="v mono">${esc(record.computer)}</span>
-      <span class="k">Domaine · contrôleur</span><span class="v mono">${esc(record.domain)} · ${esc(record.dc)}</span>
-      <span class="k">OU</span><span class="v mono">${esc(record.targetOU)}</span>
+      <span class="k">Poste d’origine</span><span class="v mono">${esc(record.computer)}</span>
+      <span class="k">OU</span><span class="v mono">${ouMarkup(record.targetOU)}</span>
       <span class="k">État lu</span><span class="v">${esc(record.message ?? '')}</span>
     </div>
+    <details class="op-details"><summary>Références de la réservation</summary>
+      <div class="kv-grid">
+        <span class="k">Reçu</span><span class="v mono">${esc(record.id)}</span>
+        <span class="k">Domaine</span><span class="v mono">${esc(record.domain)}</span>
+        <span class="k">Contrôleur</span><span class="v mono">${esc(record.dc)}</span>
+      </div>
+    </details>
     <div class="row-actions">
       <button class="btn sm" type="button" data-reservation-action="inspect">${icon('eye')}Inspecter dans AD</button>
       <button class="btn sm" type="button" data-reservation-action="resumeJoin"${record.canResume === true ? '' : ' disabled'}>Préparer la reprise de jonction</button>

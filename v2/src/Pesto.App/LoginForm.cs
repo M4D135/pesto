@@ -163,12 +163,15 @@ internal sealed class LoginForm : Form
 
     private Control Frame(TextBox input)
     {
-        var panel = new Panel { Height = 48, Padding = new Padding(14, 13, 14, 10), BackColor = palette.Input };
+        var panel = new Panel { Height = 48, Padding = new Padding(14, 13, 14, 10), BackColor = palette.Input, Cursor = Cursors.IBeam };
         input.Dock = DockStyle.Fill; panel.Controls.Add(input);
+        panel.Click += (_, _) => input.Focus();
         panel.Paint += (_, e) =>
         {
-            using var pen = new Pen(input.Focused ? palette.Accent : palette.Border, input.Focused ? 2 : 1);
-            e.Graphics.DrawRectangle(pen, 1, 1, panel.Width - 3, panel.Height - 3);
+            int stroke = Math.Max(1, panel.LogicalToDeviceUnits(input.Focused ? 2 : 1));
+            using var pen = new Pen(input.Focused ? palette.Accent : palette.Border, stroke);
+            pen.Alignment = System.Drawing.Drawing2D.PenAlignment.Inset;
+            e.Graphics.DrawRectangle(pen, 0, 0, panel.Width - 1, panel.Height - 1);
         };
         input.Enter += (_, _) => panel.Invalidate(); input.Leave += (_, _) => panel.Invalidate();
         return panel;

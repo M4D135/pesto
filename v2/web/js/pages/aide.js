@@ -14,8 +14,15 @@ const SHORTCUTS = [
   ['Échap', 'Fermer dialogue, palette ou menu'],
 ];
 
+const TOPICS = [
+  ['monitor', 'Postes du domaine', 'Joignez le PC local au domaine, renommez un poste ou déplacez-le. Le moteur vérifie chaque demande.'],
+  ['file', 'Du nom au reçu', 'Choisissez un nom libre, relisez le plan et confirmez. Pesto exécute ce plan une seule fois et consigne le résultat.'],
+  ['shield', 'Identité et destination', 'Au sein du même site, le poste conserve son OU. Un déplacement nécessite une relecture de son identité et votre confirmation.'],
+  ['sparkles', 'Simulation', 'Essayez les parcours dans un annuaire fictif en mémoire. Les postes et les données de l’annuaire réel restent séparés de la démonstration.'],
+];
+
 function layout() {
-  return `<div class="page">
+  return `<div class="page suivi-page aide-page">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('info')}</span>
         <div class="titles"><h1 class="gradient-text">Aide</h1>
@@ -39,17 +46,13 @@ export function render(main, ctx) {
     selected: wanted,
     tabs: [
       { id: 'apercu', label: 'Aperçu', icon: 'info', render: (panel) => {
-        panel.innerHTML = `<div class="kv-grid">
-          <span class="k">Produit</span><span class="v">Pesto 2 — postes du domaine (jonction, renommage, déplacement)</span>
-          <span class="k">Moteur</span><span class="v">Liste fermée d’opérations (docs/BRIDGE.md) ; le moteur valide tout, l’interface n’invente rien</span>
-          <span class="k">Écritures</span><span class="v">Aperçu du nom libre → plan lié → confirmation du plan affiché → exécution unique → reçu</span>
-          <span class="k">Garde-fous</span><span class="v">Jonction locale seule ; même site = OU inchangée ; déplacement après relecture de l’identité et confirmation ; aucun redémarrage ni retrait Entra implicite ; incertain jamais rejoué</span>
-          <span class="k">Simulation</span><span class="v">Monde fictif en mémoire, clairement marqué : aucun contact AD, réseau ou disque</span>
-        </div>`;
+        panel.innerHTML = `<div class="help-topics">${TOPICS.map(([glyph, title, text]) =>
+          `<section class="help-topic"><span class="card-icon">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(text)}</p></div></section>`).join('')}</div>
+          <p class="muted small help-note">${icon('info')}Les redémarrages et retraits Entra nécessitent une demande explicite. Pesto ne rejoue jamais automatiquement une opération incertaine.</p>`;
       } },
       { id: 'raccourcis', label: 'Raccourcis', icon: 'command', render: (panel) => {
-        panel.innerHTML = `<ul class="feature-list">${SHORTCUTS.map(([k, d], n) =>
-          `<li data-j="${Math.min(n, 18)}"><span class="mk msg" aria-hidden="true"></span><span><span class="t"><kbd>${esc(k)}</kbd> ${esc(d)}</span></span></li>`).join('')}</ul>`;
+        panel.innerHTML = `<dl class="help-keys">${SHORTCUTS.map(([k, d]) =>
+          `<div><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd></div>`).join('')}</dl>`;
       } },
       { id: 'diagnostics', label: 'Diagnostics', icon: 'shield', render: (panel) => {
         panel.innerHTML = '<p class="muted" aria-busy="true">Lecture des diagnostics…</p>';
@@ -75,7 +78,7 @@ export function render(main, ctx) {
         panel.innerHTML = `<div class="kv-grid">
           <span class="k">Version du moteur</span><span class="v mono">${esc(s?.version ?? 'inconnue')}</span>
           <span class="k">Mode</span><span class="v">${s?.mode === 'simulation' ? 'Simulation en mémoire (aucun effet réel)' : s?.configurationOnly ? 'Configuration locale — annuaire non connecté' : s ? 'Annuaire réel' : 'inconnu'}</span>
-          <span class="k">Qualification Windows/AD</span><span class="v">Candidat V2 : consulter les preuves associées à ce pack. La disponibilité des actions ne vaut pas qualification AD.</span>
+          <span class="k">Qualification Windows/AD</span><span class="v">Consultez les preuves associées à cette version pour connaître les contrôles Windows et Active Directory exécutés.</span>
         </div>`;
       } },
     ],

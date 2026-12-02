@@ -1,0 +1,126 @@
+/* Operator workflows retain the Domenia cards and adapt to the width left by the menu and help. */
+.operator-page { container: operator / inline-size; }
+.operator-page > :is(section, .op-pair, .op-sources, .op-details) + :is(section, .op-pair, .op-details) { margin-top: var(--s4); }
+.operator-page .head-row, .operator-page .head-row .titles { min-width: 0; }
+.operator-page .head-row { align-items: flex-start; }
+.operator-page .head-row .page-icon { flex: none; }
+.operator-page .page-header h1 { overflow-wrap: anywhere; }
+.operator-page .page-header .subtitle { max-width: 68ch; }
+
+.op-pair, .op-sources, .op-join-work {
+  display: grid;
+  align-items: start;
+  gap: var(--s4);
+  grid-template-columns: minmax(0, 1fr);
+}
+.op-pair > *, .op-sources > *, .op-join-work > * { min-width: 0; }
+@container operator (min-width: 43rem) {
+  .op-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .op-join-work { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
+}
+@container operator (min-width: 39rem) {
+  .op-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .op-sources > :last-child { grid-column: 1 / -1; }
+}
+@container operator (min-width: 55rem) {
+  .op-sources { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .op-sources > :last-child { grid-column: auto; }
+}
+.operator-page .card, .op-panel { min-width: 0; overflow-wrap: anywhere; }
+:is(.operator-page, .op-panel) .card-head { flex-wrap: wrap; gap: var(--s2) var(--s3); }
+:is(.operator-page, .op-panel) .card-head h3 { flex: 1 1 8rem; }
+:is(.operator-page, .op-panel) .card-head .meta:empty { display: none; }
+:is(.operator-page, .op-panel) .btn {
+  max-width: 100%; min-height: 36px; height: auto;
+  padding-block: 6px; white-space: normal; text-align: center;
+}
+:is(.operator-page, .op-panel) .btn svg { flex: none; }
+:is(.operator-page, .op-panel) .row-actions > .small { flex: 1 1 15rem; min-width: 0; }
+:is(.operator-page, .op-panel) .kv-grid {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  column-gap: var(--s3); row-gap: 6px; line-height: 1.45;
+}
+:is(.operator-page, .op-panel) .kv-grid .k { color: var(--text-muted); }
+:is(.operator-page, .op-panel) .kv-grid .v { min-width: 0; }
+:is(.operator-page, .op-panel) .op-details {
+  padding-top: var(--s3); margin-top: var(--s3);
+  border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--fs-small);
+}
+:is(.operator-page, .op-panel) .op-details > summary {
+  width: fit-content; max-width: 100%; font-weight: 600; color: var(--accent-text);
+  cursor: pointer; padding: 2px 0;
+}
+:is(.operator-page, .op-panel) .op-details[open] > summary { margin-bottom: var(--s2); }
+:is(.operator-page, .op-panel) .op-details p + p { margin-top: var(--s2); }
+
+.op-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--s3) var(--s5); }
+.op-facts dt { margin: 0 0 3px; color: var(--text-muted); font-size: var(--fs-small); }
+.op-facts dd { margin: 0; font-weight: 600; }
+.op-facts > :first-child dd { color: var(--accent-text); }
+.operator-page .k-control, .operator-page .k-select { min-width: 0; }
+.operator-page .k-form { gap: var(--s3); }
+.operator-page .k-form > .row-actions { margin-top: 0; }
+.operator-page .name-preview { margin: 0; min-width: 0; }
+.operator-page .name-preview .name { font-size: clamp(1.2rem, 3cqi, 1.65rem); line-height: 1.15; }
+.operator-page .name-preview .row-actions,
+.operator-page .name-preview .op-details { margin-top: 0; }
+
+.op-join [data-zone="join-mode"]:not(:empty) { margin-bottom: var(--s4); }
+.op-join .op-join-result {
+  border-radius: var(--r-lg); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent-soft) 48%, var(--bg-elevated));
+  padding: var(--s4);
+}
+.op-join .op-join-result .name-preview { background: transparent; padding: 0; border: 0; }
+.op-join .op-join-result > .row-actions {
+  align-items: start; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border);
+}
+.op-join [data-slot="add-hint"] { flex-basis: 100%; }
+.op-join [data-offline-status]:not(:empty) { margin-top: var(--s3); }
+.op-names [data-zone="result"] { --tone: var(--ok-mark); }
+.op-names .name-preview { border-color: color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.op-bulk [data-zone="selection"], .op-bulk [data-zone="batch"] { --tone: var(--ok-mark); }
+.op-bulk [data-zone="results"]:not(:empty), .op-bulk input[type="file"] { margin-top: var(--s3); }
+.op-bulk input[type="file"] { max-width: 100%; font-size: var(--fs-small); }
+.op-bulk input::file-selector-button {
+  font: inherit; margin-right: var(--s2); padding: 6px var(--s3); color: var(--text);
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--r); cursor: pointer;
+}
+.op-bulk .op-pilot {
+  display: flex; align-items: baseline; gap: var(--s2);
+  margin-top: var(--s3); color: var(--text-muted); cursor: pointer;
+}
+.op-bulk .op-pilot input { flex: none; accent-color: var(--accent); }
+.op-bulk .op-record {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  column-gap: var(--s2); row-gap: 2px; padding-block: var(--s2);
+}
+.op-bulk li + li > .op-record { border-top: 1px solid var(--border); }
+.op-bulk .op-record-main { font-weight: 650; }
+.op-bulk .op-record > .muted { grid-column: 1; }
+.op-bulk .op-record .btn { grid-column: 2; grid-row: 1 / 3; width: auto; }
+.op-bulk [data-pick] .mono { text-align: left; }
+.op-bulk .log-line > svg { flex: none; }
+.op-offline [data-import-form] { margin-top: var(--s3); }
+.op-offline [data-local] > p,
+.op-offline [data-plan] > .kv-grid,
+.op-offline [data-plan] > .btn,
+.op-offline .offline-item > p { margin-top: var(--s3); }
+.op-offline .offline-item + .offline-item,
+.op-panel .reservation-entry + .reservation-entry { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }
+
+@container operator (max-width: 36rem) {
+  .operator-page .card-head .meta { margin-left: 0; }
+  .operator-page .kv-grid { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); }
+  .operator-page .k-form > .k-field.w-half { grid-column: 1 / -1; }
+}
+
+.op-bulk :is([data-zone="results"], [data-zone="sel-list"], [data-zone="queue-list"], [data-zone="add-report"]) .result-list,
+.op-bulk .op-plans {
+  max-height: clamp(10rem, 30vh, 20rem); overflow-y: auto;
+  padding-inline-end: var(--s1); overscroll-behavior-y: contain;
+}
+@container operator (min-width: 43rem) {
+  .op-join .k-form > [data-name="site"] { grid-column: span 4; }
+  .op-join .k-form > [data-name="service"] { grid-column: span 2; }
+}

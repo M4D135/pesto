@@ -44,13 +44,14 @@ const check = async (label, run) => { if (filter && !filter.test(label)) return;
 try {
   browser = await chromium.launch({ headless: true, executablePath });
   const makePage = async (route, kind = 'rename', status = 'succeeded', options = {}) => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const page = await browser.newPage({ viewport: options.viewport ?? { width: 1440, height: 1000 } });
+    if (options.theme === 'system') await page.emulateMedia({ colorScheme: 'dark' });
     page.setDefaultTimeout(5000);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.route('**/*', serveAsset);
     await page.addInitScript(({ kind, status, options }) => {
-      localStorage.setItem('pesto.prefs.v1', JSON.stringify({ theme: 'light', motion: 'reduced' }));
+      localStorage.setItem('pesto.prefs.v1', JSON.stringify({ theme: options.theme ?? 'light', motion: 'reduced' }));
       window.fixture = { kind, status, sessionComputer: options.sessionComputer ?? null, localJoined: 'localJoined' in options ? options.localJoined : 'unset', reserveInAd: false, holdPreview: false, holdInspect: false, holdPrepare: false,
         holdSites: false, holdServices: false, holdQueueAdd: false, sitesError: null, previewError: null, siteAsCode: true, inspectionPatch: {}, releases: {}, calls: [], ...options };
       let receive;
@@ -73,6 +74,7 @@ try {
             const stagingOu = 'OU=Staging,OU=Postes,DC=example,DC=local';
             const staging = control.preprod && request.args.purpose === 'join';
             const data = request.op === 'reservations.list' ? { items: [] }
+              : request.op === 'configuration.status' ? { configured: true, configurationState: 'valid', requiresDecision: false }
               : staging && request.op === 'directory.sites' ? { locked: true, items: [{ id: 'PREPROD', name: 'Préproduction', code: 'PR', selector: stagingOu, ou: stagingOu }] }
               : staging && request.op === 'directory.services' ? { locked: true, items: [{ code: '765', name: '765' }] }
               : staging && request.op === 'names.preview' ? { complete: true, previewId: 'preprod-preview', name: 'P111301PR765001', ou: stagingOu, expiresAt: '2099-01-01T00:00:00Z' }
@@ -747,7 +749,7 @@ try {
     const page = await makePage('unposte', 'rename', 'succeeded', { sessionComputer: 'P111301PAINF001', localJoined: true });
     try {
       assert.equal(await page.locator('[data-form="target"] input[value="local"]').isChecked(), true);
-      await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+      await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
       assert.match(await page.locator('[data-zone="identity"]').innerText(), /P111301PAINF001/);
       assert.doesNotMatch(await page.locator('[data-zone="identity"]').innerText(), /pas encore dans l’annuaire/);
       await page.locator('[data-form="rename"]').waitFor();
@@ -822,7 +824,7 @@ try {
       const search = page.locator('[data-form="search"] [name="query"]');
       await search.fill('V111301LYINF001'); await search.press('Enter');
       await page.locator('[data-pick="V111301LYINF001"]').click();
-      await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+      await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
       assert.match(await page.locator('[data-zone="rename"]').innerText(), /Chargement des sites/);
       assert.equal(await page.locator('[data-form="rename"], [data-form="move"]').count(), 0);
       assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'directory.services').length), 0);
@@ -845,9 +847,10 @@ try {
       const search = page.locator('[data-form="search"] [name="query"]');
       await search.fill('111301'); await search.press('Enter');
       await page.locator('[data-pick="P111301PAINF001"]').click();
-      await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+      await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
+      await page.locator('details.one-search-results:not([open]) > summary').click();
       await page.locator('[data-pick="V111301LYINF001"]').click();
-      await page.waitForFunction(() => document.querySelector('[data-zone="identity"] .kv-grid')?.textContent.includes('V111301LYINF001'));
+      await page.waitForFunction(() => document.querySelector('[data-zone="identity"] dl.one-identity-list')?.textContent.includes('V111301LYINF001'));
       await page.evaluate(() => window.fixture.releases.sites());
       await page.locator('[data-form="rename"] [name="service"] + datalist option[value="INF"]').waitFor({ state: 'attached' });
       assert.match(await page.locator('[data-zone="rename"] h3').innerText(), /V111301LYINF001/);
@@ -880,7 +883,7 @@ try {
       const search = page.locator('[data-form="search"] [name="query"]');
       await search.fill('P111301PAINF001'); await search.press('Enter');
       await page.locator('[data-pick="P111301PAINF001"]').click();
-      await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+      await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
       assert.match(await page.locator('[data-zone="rename"]').innerText(), /Aucun site configuré/);
       assert.equal(await page.locator('[data-form="rename"], [data-form="move"]').count(), 0);
       assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'directory.services').length), 0);
@@ -1016,6 +1019,7 @@ try {
       await search.fill('111301'); await search.press('Enter');
       await page.locator('[data-pick="P111301PAINF001"]').click();
       await page.waitForFunction(() => typeof window.fixture.releases.P111301PAINF001 === 'function');
+      await page.locator('details.one-search-results:not([open]) > summary').click();
       await page.locator('[data-pick="S111301PAADM001"]').click();
       await page.waitForFunction(() => typeof window.fixture.releases.S111301PAADM001 === 'function');
       await page.evaluate(() => window.fixture.releases.S111301PAADM001());
@@ -1046,6 +1050,113 @@ try {
       assert(calls.find((c) => c.op === 'computer.inspect'));
     } finally { await page.close(); }
   });
+  const geometrySites = [
+    { id: 'paris', code: 'PA', name: 'Atelier informatique de la station expérimentale des sciences de la Terre', ou: 'OU=StationExperimentaleDesSciencesDeLaTerre,OU=Ateliers,OU=Postes,DC=example,DC=test' },
+    { id: 'lyon', code: 'LY', name: 'Centre technique des instruments de mesure', ou: 'OU=InstrumentsDeMesureEtControleMetrologique,OU=CentresTechniques,OU=Postes,DC=example,DC=test' },
+    { id: 'rouen', code: 'RO', name: 'Laboratoire des équipements scientifiques', ou: 'OU=EquipementsScientifiquesEtAutomatismes,OU=LaboratoiresDuSecteurNord,OU=Postes,DC=example,DC=test' },
+  ];
+  const longDns = 'p111301painf001.instrumentation-et-maintenance-des-equipements.experimentation-terrain.example.test';
+  const geometryOptions = { sessionComputer: 'P111301PAINF001', localJoined: true, siteItems: geometrySites,
+    inspectionPatch: { dnsName: longDns, ou: geometrySites[0].ou } };
+  async function assertActionInViewport(action) {
+    const box = await action.evaluate(button => {
+      const r = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { top: r.top, bottom: r.bottom, height: innerHeight, hit: !!hit && button.contains(hit),
+        label: button.textContent, scroll: document.querySelector('main').scrollTop };
+    });
+    assert(box.scroll === 0 && box.top >= 0 && box.bottom <= box.height && box.hit,
+      'Action hors écran ou recouverte avant défilement ' + JSON.stringify(box));
+  }
+  async function checkCardWidths(page) {
+    const widths = await page.evaluate(() => {
+      const root = document.documentElement;
+      return [...document.querySelectorAll('main, .one-computer, [data-zone="identity"], .one-identity-list, [data-zone="rename"], [data-zone="move"]')].map(element => ({
+          element: element.className || element.tagName,
+          content: element.scrollWidth,
+          available: element.clientWidth,
+          left: Math.round(element.getBoundingClientRect().left),
+          right: Math.round(element.getBoundingClientRect().right),
+          window: root.clientWidth,
+        }));
+    });
+    for (const box of widths) {
+      assert(box.content <= box.available + 2, 'Débordement horizontal ' + JSON.stringify(box));
+      assert(box.left >= -1 && box.right <= box.window + 1, 'Carte hors fenêtre ' + JSON.stringify(box));
+    }
+  }
+
+  for (const [width, height, theme] of [[1366, 768, 'light'], [1280, 720, 'dark'], [1024, 640, 'contrast'], [390, 844, 'system']]) {
+    await check(`Cartes Un poste ${width}×${height} (${theme}) : résultat, actions et données longues`, async () => {
+      const page = await makePage('unposte', 'rename', 'succeeded', { ...geometryOptions, theme, viewport: { width, height } });
+      try {
+        const rename = page.locator('.one-computer [data-zone="rename"]');
+        const move = page.locator('.one-computer [data-zone="move"]');
+        await rename.locator('.name-preview .name').waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.locator('html').getAttribute('data-theme-pref'), theme);
+        assert.equal(await page.locator('html').getAttribute('data-theme'), theme === 'system' ? 'dark' : theme);
+        const toolbarClipping = await page.locator('.topbar button:visible').evaluateAll(buttons => buttons
+          .filter(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.left < -1 || rect.right > innerWidth + 1;
+          })
+          .map(button => button.getAttribute('aria-label') || button.textContent.trim()));
+        assert.deepEqual(toolbarClipping, [], 'Les commandes visibles de la barre restent dans la fenêtre.');
+        assert.equal(await rename.count(), 1);
+        assert.equal(await move.count(), 1);
+        await checkCardWidths(page);
+        for (const action of [rename.locator('[data-act="apply"]'), move.locator('[data-act="domove"]')]) {
+          assert(await action.isEnabled());
+          if (width >= 1280) await assertActionInViewport(action);
+        }
+        const identity = page.locator('[data-zone="identity"]');
+        const details = identity.locator('details.one-details');
+        const summary = details.locator('summary');
+        assert.equal(await details.getAttribute('open'), null, 'Les détails techniques sont repliés à l’ouverture.');
+        await summary.focus(); await summary.press('Enter');
+        assert(await details.evaluate(el => el.open));
+        assert((await details.innerText()).includes(longDns), 'DNS complet accessible en dépliant les détails');
+        assert((await identity.innerText()).includes(geometrySites[0].ou), 'OU complète accessible');
+        await checkCardWidths(page);
+        await summary.press('Space'); assert.equal(await details.getAttribute('open'), null);
+        const destination = move.locator('[name="site"]');
+        await destination.selectOption(geometrySites[2].ou);
+        assert((await move.locator('[data-slot="destination"]').innerText()).includes(geometrySites[2].ou),
+          'La destination affichée suit le choix de l’opérateur.');
+        await checkCardWidths(page);
+        assert.equal(await page.evaluate(() => window.fixture.calls.some(c => c.op.startsWith('operation.'))), false);
+        const remote = 'S111301PAADM001';
+        await page.getByRole('radio', { name: /autre poste/i }).check();
+        await page.locator('[data-form="search"] [name="query"]').fill(remote);
+        await page.locator('[data-form="search"] button[type="submit"]').click();
+        await page.waitForFunction(expected => document.querySelector('.one-identity-list')?.textContent.includes(expected), remote);
+        const proposed = rename.locator('.name-preview .name');
+        await proposed.waitFor();
+        const name = await proposed.innerText();
+        assert(await rename.locator('[data-act=apply]').isEnabled());
+        if (width >= 1280) await assertActionInViewport(rename.locator('[data-act=apply]'));
+        await rename.locator('[data-act="apply"]').click();
+        const dialog = page.locator('.k-dlg');
+        await dialog.waitFor();
+        assert((await dialog.innerText()).includes(name));
+        const confirmation = dialog.locator('[data-id="confirm"]');
+        const bounds = await confirmation.evaluate(button => {
+          const rect = button.getBoundingClientRect();
+          const center = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && button.contains(center);
+        });
+        assert(bounds, 'Le bouton de confirmation est entièrement visible et atteignable dans la boîte de dialogue.');
+        const plans = await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.prepare'));
+        assert.deepEqual(plans.map(c => [c.args.computer, c.args.kind]), [[remote, 'rename']]);
+        await dialog.locator('[data-id="confirm"]').click();
+        await page.locator('[data-zone="receipt"] [data-status="succeeded"]').waitFor();
+        assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.execute').length), 1);
+        await checkCardWidths(page);
+      } finally { await page.close(); }
+    });
+  }
+
   await check('Aucune erreur JavaScript/console', async () => assert.deepEqual(errors, []));
 } finally { await browser?.close(); }
 console.log(`\n${checks - failures}/${checks} contrôles métier navigateur réussis (fixtures explicites, sans Windows/AD).`);

@@ -4,6 +4,7 @@
 // d'écriture est celui du pont : préparation sans mutation, confirmation du plan affiché, exécution unique, reçu.
 // Aucune action de redémarrage ni de retrait Entra n'est demandée ici.
 import { icon } from '../icons.js';
+import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, toast, formatDateTime } from '../ui.js';
 import { refusal } from '../refusal.js';
 import { serviceCodeSpec } from '../service-code.js';
@@ -22,48 +23,49 @@ const TYPES = [
 ];
 
 function layout() {
-  return `<div class="page">
+  return `<div class="page operator-page op-join">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('power')}</span>
         <div class="titles"><h1 class="gradient-text">Ajouter ce PC au domaine</h1>
-          <p class="subtitle">Jonction locale uniquement : ce poste, jamais un poste distant. Aucun redémarrage implicite.</p></div></div>
+          <p class="subtitle">Préparez la jonction de ce PC. Vous choisirez quand le redémarrer.</p></div></div>
     </header>
-    <div class="grid">
-      <section class="card span-5 reveal spot" data-zone="identity">
-        <div class="card-head"><span class="card-icon">${icon('monitor')}</span><h3>Identité locale lue</h3></div>
-        <p class="muted">Lecture de la session…</p>
-      </section>
-      <section class="card span-7 reveal spot" data-zone="join-block" hidden>
-        <h3>Jonction indisponible</h3><p role="status" data-join-reason></p>
-        <div class="row-actions"><a class="btn" href="#/unposte">Ouvrir Un poste</a>
-          <button class="btn" type="button" data-act="reread-membership">Relire la session</button></div>
-      </section>
-      <section class="card span-7 reveal spot" data-zone="join-controls">
-        <div class="card-head"><span class="card-icon">${icon('star')}</span><h3>Nom de jonction vérifié avant activation</h3></div>
-        <div data-zone="join-mode"></div>
-        <form class="k-form" novalidate data-form="join"></form>
-        <form class="k-form" novalidate data-form="precreated" hidden></form>
-        <div data-zone="preview" aria-live="polite"><p class="muted">Aucun aperçu calculé : le bouton d’ajout reste désactivé.</p></div>
-        <div class="row-actions">
-          <button class="btn primary" type="button" data-act="add" disabled>${icon('power')}Ajouter ce PC au domaine</button>
-          <span data-slot="add-hint" class="muted small">Calculez d’abord un nom réellement libre.</span>
-        </div>
-      </section>
-    </div>
-    <section class="card reveal spot" data-zone="receipt">
-      <div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Reçu de la dernière demande</h3></div>
-      <p class="muted">Aucune demande envoyée dans cette session.</p>
+    <section class="card reveal spot op-identity" data-zone="identity">
+      <div class="card-head"><span class="card-icon">${icon('monitor')}</span><h3>Identité locale</h3></div>
+      <p class="muted">Lecture de la session…</p>
     </section>
+    <section class="card reveal spot" data-zone="join-block" hidden>
+      <div class="card-head"><span class="card-icon">${icon('info')}</span><h3>Jonction indisponible</h3></div>
+      <p role="status" data-join-reason></p>
+      <div class="row-actions"><a class="btn" href="#/unposte">Ouvrir Un poste</a>
+        <button class="btn" type="button" data-act="reread-membership">Relire la session</button></div>
+    </section>
+    <section class="card reveal spot" data-zone="join-controls">
+      <div class="card-head"><span class="card-icon">${icon('star')}</span><h3>Nom de jonction</h3></div>
+      <div class="op-join-work">
+        <div>
+          <div data-zone="join-mode"></div>
+          <form class="k-form" novalidate data-form="join"></form>
+          <form class="k-form" novalidate data-form="precreated" hidden></form>
+        </div>
+        <div class="op-join-result">
+          <div data-zone="preview" aria-live="polite"><p class="muted">En attente du site et du service.</p></div>
+          <div class="row-actions">
+            <button class="btn primary" type="button" data-act="add" disabled>${icon('power')}Ajouter ce PC au domaine</button>
+            <span data-slot="add-hint" class="muted small">Calculez d’abord un nom réellement libre.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="card reveal spot" data-zone="receipt" hidden></section>
     ${reservationMarkup()}
     <section class="card reveal spot" data-zone="offline-entry" hidden>
       <div class="card-head"><span class="card-icon">${icon('power')}</span><h3>Jonction hors ligne</h3></div>
-      <p class="muted">Vous disposez d’un blob provisionné pour le nom actuel de ce PC ? Ouvrez le parcours local séparé ; cette session et ses plans restent conservés.</p>
-      <button class="btn" type="button" data-act="offline-open">Ouvrir la jonction hors ligne</button>
-      <p class="muted small">Sur un PC isolé, lancez directement Pesto.exe --offline-join. Le démarrage local ne découvre pas de contrôleur AD.</p><p data-offline-status role="status"></p>
+      <p class="muted">Si vous avez un blob provisionné pour le nom actuel de ce PC, ouvrez le parcours hors ligne dans une fenêtre séparée.</p>
+      <div class="row-actions"><button class="btn" type="button" data-act="offline-open">Ouvrir la jonction hors ligne</button></div>
+      <details class="op-details"><summary>Démarrer Pesto sur un PC isolé</summary>
+        <p>Exécutez <code>Pesto.exe --offline-join</code>. Ce démarrage lit l’état local sans rechercher de contrôleur AD.</p></details>
+      <p data-offline-status role="status"></p>
     </section>
-    <p class="muted small reveal">${icon('shield')} Garde-fous : plan lié à la configuration et à l’aperçu, expiration,
-      confirmation exacte, consommation unique, mutations sérialisées. En mode réel le reçu est écrit avant l’envoi et
-      relué après ; un résultat incertain n’est jamais rejoué automatiquement.</p>
   </div>`;
 }
 
@@ -118,18 +120,23 @@ export function render(main, ctx) {
 
   function paintIdentity() {
     const s = ctx.session();
-    if (!s) { identity.querySelector('p').textContent = 'Session inconnue : le moteur n’a pas encore répondu.'; return; }
+    if (!s) { identity.innerHTML = '<p class="muted" role="status">Session inconnue : le moteur n’a pas encore répondu.</p>'; return; }
     const rows = [
-      ['Poste local', s.computer ?? 'inconnu'],
       ['Compte de session', s.account ?? 'inconnu'],
-      ['Appartenance locale', s.localJoined === true ? 'Déjà membre d’un domaine' : s.localJoined === false ? 'Hors domaine' : 'Inconnue'],
-      ['Domaine configuré', s.domain ?? 'non connecté'],
       ['Contrôleur', s.dc ?? 'inconnu'],
       ['Mode', s.mode === 'simulation' ? 'Simulation (aucun effet réel)' : s.readOnly ? 'Lecture seule' : 'Annuaire réel'],
     ];
-    identity.innerHTML = `<div class="card-head"><span class="card-icon">${icon('monitor')}</span><h3>Identité locale lue</h3>
+    const membership = s.localJoined === true ? 'Déjà membre d’un domaine' : s.localJoined === false ? 'Hors domaine' : 'Inconnue';
+    identity.innerHTML = `<div class="card-head"><span class="card-icon">${icon('monitor')}</span><h3>Identité locale</h3>
       <span class="meta">${s.mode === 'simulation' ? pill('info', 'Simulation', { icon: 'sparkles' }) : pill(s.localJoined == null ? 'warn' : 'ok', s.localJoined == null ? 'Lecture incomplète' : 'Faits lus', { icon: 'shield' })}</span></div>
-      <div class="kv-grid">${rows.map(([k, v]) => `<span class="k">${esc(k)}</span><span class="v mono">${esc(v)}</span>`).join('')}</div>`;
+      <dl class="op-facts">
+        <div><dt>Poste local</dt><dd class="mono">${esc(s.computer ?? 'inconnu')}</dd></div>
+        <div><dt>Appartenance locale</dt><dd>${esc(membership)}</dd></div>
+        <div><dt>Domaine configuré</dt><dd class="mono">${esc(s.domain ?? 'non connecté')}</dd></div>
+      </dl>
+      <details class="op-details"><summary>Détails de session</summary>
+        <div class="kv-grid">${rows.map(([k, v]) => `<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span>`).join('')}</div>
+      </details>`;
   }
 
   function setPreview(p) {
@@ -141,7 +148,7 @@ export function render(main, ctx) {
         && typeof p.computerGuid === 'string' && !!p.computerGuid : p.existingAccount !== true) ? p : null;
     updateCommands();
     if (!preview) {
-      previewZone.innerHTML = '<p class="muted">Aucun aperçu calculé : le bouton d’ajout reste désactivé.</p>';
+      previewZone.innerHTML = '<p class="muted">Aucun nom vérifié pour le moment.</p>';
       addButton.disabled = true;
       addHint.textContent = joinRequested ? joinRequestedText(joinRequested)
         : precreated() ? 'Vérifiez d’abord le compte AD précréé.' : 'Calculez d’abord un nom réellement libre.';
@@ -150,11 +157,14 @@ export function render(main, ctx) {
     previewZone.innerHTML = `<div class="name-preview">
       <b class="name mono">${esc(preview.name)}</b>
       <div class="kv-grid">
-        <span class="k">OU de destination</span><span class="v mono">${esc(preview.ou ?? '—')}</span>
-        <span class="k">Source</span><span class="v">${esc(preview.source ?? 'inconnue')}</span>
+        <span class="k">OU de destination</span><span class="v mono">${ouMarkup(preview.ou ?? '—')}</span>
         ${preview.joinAccountMode === 'precreated' ? `<span class="k">Compte AD</span><span class="v">Précréé · GUID <span class="mono">${esc(preview.computerGuid)}</span></span>` : ''}
-        <span class="k">Valide jusqu’à</span><span class="v">${esc(formatDateTime(preview.expiresAt) ?? 'inconnue')}</span>
       </div>
+      <details class="op-details"><summary>Détails de l’aperçu</summary>
+        <div class="kv-grid"><span class="k">Source</span><span class="v">${esc(preview.source ?? 'inconnue')}</span>
+        <span class="k">Valide jusqu’à</span><span class="v">${esc(formatDateTime(preview.expiresAt) ?? 'inconnue')}</span></div>
+        <p>Après confirmation, Pesto enregistre la demande avant l’envoi et relit son résultat. En cas d’incertitude, consultez Interventions avant de recommencer.</p>
+      </details>
       ${(preview.warnings ?? []).map((warning) => `<p class="muted small">${esc(warning)}</p>`).join('')}
       ${preview.joinAccountMode !== 'precreated' ? `<div class="row-actions"><button class="btn" type="button" data-act="other">${icon('sparkles')}Autre nom</button></div>` : ''}</div>`;
     bindCopy(previewZone);
@@ -367,6 +377,7 @@ export function render(main, ctx) {
   }
 
   function paintReceipt(html, tone) {
+    receiptZone.hidden = false;
     receiptZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Reçu de la dernière demande</h3></div>${html}`;
     if (tone) applyVars(receiptZone);
   }

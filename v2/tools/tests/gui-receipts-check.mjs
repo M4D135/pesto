@@ -128,7 +128,7 @@ try {
     const results = page.locator('[data-zone="results"]');
     assert.equal(await results.locator('[data-pick]').count(), 0, 'l’ancien nom reste proposé après le renommage');
     assert.match(await text(results), /relancez la recherche/);
-    // A failed identity read keeps the card frame (header) instead of a bare error line.
+    // A failed inspection keeps the heading that identifies the affected section.
     await pickRemote(page);
     await page.locator('[data-form="search"] [name="query"]').fill('111301');
     await page.locator('[data-form="search"] [name="query"]').press('Enter');
@@ -137,7 +137,7 @@ try {
     await results.locator('[data-pick]').first().click();
     const identity = page.locator('[data-zone="identity"]');
     await identity.getByRole('alert').waitFor();
-    assert.equal(await identity.locator('.card-head h3').innerText(), 'Identité lue');
+    assert(await identity.getByRole('heading', { name: 'Identité du poste', exact: true }).isVisible());
     await restoreOps(page);
     assert.deepEqual(errors, []);
     await page.close();

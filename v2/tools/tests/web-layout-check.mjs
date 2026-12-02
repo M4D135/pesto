@@ -49,5 +49,38 @@ try{
    }catch(e){failures++;console.error(`FAIL ${width}px ${id}: ${e.message}`);}
   }
  }
+ const screens = ['accueil', 'ajouter', 'unposte', 'plusieurspostes', 'noms',
+  'interventions', 'journal', 'parametres', 'aide', 'attributs', 'offline-join'];
+ for (const [width, height] of [[1280, 720], [1024, 640]]) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  for (const screen of screens) {
+   checks++;
+   try {
+    if (screen === 'attributs') {
+     await page.goto(`http://127.0.0.1:${server.address().port}/index.html#/attributs?computer=P111301PAINF001`);
+    } else if (screen === 'offline-join') {
+     // This native entry point has its own rail and is chosen at startup.
+     await page.goto(`http://127.0.0.1:${server.address().port}/index.html#/offline-join`);
+    } else {
+     await page.locator(`.nav-item[data-id="${screen}"]`).click();
+    }
+    await page.waitForFunction(id => document.documentElement.dataset.ready === id, screen);
+    const main = page.locator(`main[data-page="${screen}"]`);
+    assert.equal(await main.locator('.error-card').count(), 0, 'Écran en erreur');
+    assert(await main.getByRole('heading', { level: 1 }).first().isVisible(), 'Titre principal visible');
+    const bounds = await main.evaluate(pane => ({
+     available: pane.clientWidth, content: pane.scrollWidth, right: pane.getBoundingClientRect().right,
+     left: pane.getBoundingClientRect().left, viewport: innerWidth,
+    }));
+    assert(bounds.available > 0 && bounds.left >= 0 && bounds.right <= bounds.viewport + 1
+      && bounds.content <= bounds.available + 2, 'Écran avec défilement horizontal ' + JSON.stringify(bounds));
+    console.log(`ok ${width}×${height} ${screen}: surface opérateur ${bounds.available}px, sans défilement horizontal`);
+   } catch (error) {
+    failures++;
+    console.error(`FAIL ${width}×${height} ${screen}: ${error.message}`);
+   }
+  }
+ }
 }finally{await browser?.close();server.close();}
 console.log(`${checks-failures}/${checks} checks passed`);if(failures)process.exitCode=1;

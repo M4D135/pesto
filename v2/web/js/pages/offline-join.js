@@ -1,4 +1,5 @@
 import { icon } from '../icons.js';
+import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, formatDateTime } from '../ui.js';
 import { field, confirmWrite, pill } from '../kit/index.js';
 import { receiptMarkup, refusalMarkup } from '../writeflow.js';
@@ -8,10 +9,15 @@ const states = { Importing: 'Import incomplet', Imported: 'Import protégé', Re
 const invalid = message => Object.assign(new Error(message), { code: 'ui.offlineJoin' });
 const equal = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 
+function facts(rows) {
+  return `<div class="kv-grid">${rows.map(([key, value, format = esc]) => `<span class="k">${esc(key)}</span><span class="v mono">${format(value || 'inconnu')}</span>`).join('')}</div>`;
+}
+
 export function render(main, ctx) {
-  main.innerHTML = `<div class="page"><header class="page-header reveal"><div class="head-row"><span class="page-icon">${icon('power')}</span>
+  main.innerHTML = `<div class="page operator-page op-offline"><header class="page-header reveal"><div class="head-row"><span class="page-icon">${icon('power')}</span>
     <div class="titles"><h1 class="gradient-text">Jonction hors ligne</h1><p class="subtitle">Appliquer une seule fois un blob provisionné pour le nom actuel de ce PC, puis vérifier la jonction après redémarrage.</p></div></div>
     <div class="actions"><button class="btn" type="button" data-refresh>${icon('refresh')}Relire l’état local</button></div></header>
+    <div class="op-pair">
     <section class="card reveal spot" data-local aria-live="polite"><p class="muted">Lecture locale…</p></section>
     <section class="card reveal spot"><div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Importer un blob local</h3></div>
       <p class="muted">Indiquez les références fournies lors du provisionnement. Leur présence dans AD n’est pas vérifiée à l’import. Le fichier est choisi dans une fenêtre Windows ; son contenu reste hors de l’interface.</p>
@@ -20,6 +26,7 @@ export function render(main, ctx) {
         ${field({ name: 'targetOU', label: 'OU AD déclarée', required: true, maxLength: 2048, mono: true, placeholder: 'OU=Postes,DC=exemple,DC=local' })}
       </form><div class="row-actions"><button class="btn primary" type="button" data-import disabled>${icon('file')}Choisir et importer un blob…</button></div>
       <div data-import-result role="status"></div></section>
+    </div>
     <section class="card reveal spot"><div class="card-head"><span class="card-icon">${icon('activity')}</span><h3>Imports et reçus locaux</h3></div><div data-items aria-live="polite"></div></section>
     <section class="card reveal spot" data-plan hidden aria-live="polite"></section><section data-result aria-live="polite"></section>
     <p class="muted small">Aucun renommage et aucun redémarrage implicite. Dès l’intention d’application consignée, le blob ne peut plus être rejoué, même après une interruption. Un contrôle incomplet conserve l’état incertain.</p></div>`;
@@ -49,16 +56,20 @@ export function render(main, ctx) {
       if (!status?.local || !Array.isArray(status.items) || typeof status.available !== 'boolean') throw invalid('État local incomplet. Aucune application proposée.');
       status.items.forEach(publicItem); current = status; const local = status.local;
       localZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('monitor')}</span><h3>Ce PC : ${esc(local.computer || 'inconnu')}</h3></div>
-        <div class="kv-grid">${[['Nom Windows actif', local.activeName], ['Nom Windows configuré', local.configuredName], ['Identité machine', local.machineId],
-        ['Appartenance locale', local.partOfDomain === true ? `Domaine : ${local.domain}` : local.partOfDomain === false ? `Groupe de travail : ${local.domain}` : 'Inconnue'],
-        ['Démarrage observé', formatDateTime(local.bootUtc)], ['Administrateur local', local.administrator === true ? 'Confirmé' : 'Non confirmé']]
-        .map(([k,v]) => `<span class="k">${esc(k)}</span><span class="v mono">${esc(v || 'inconnu')}</span>`).join('')}</div>
+        ${facts([['Nom Windows actif', local.activeName],
+          ['Appartenance locale', local.partOfDomain === true ? `Domaine : ${local.domain}` : local.partOfDomain === false ? `Groupe de travail : ${local.domain}` : 'Inconnue'],
+          ['Administrateur local', local.administrator === true ? 'Confirmé' : 'Non confirmé']])}
+        <details class="op-details"><summary>Détails de Windows</summary>
+          ${facts([['Nom Windows configuré', local.configuredName], ['Identité machine', local.machineId], ['Démarrage observé', formatDateTime(local.bootUtc)]])}
+        </details>
         ${status.reason ? `<p class="muted" role="status">${esc(status.reason)}</p>` : '<p class="muted small">L’import est disponible. La jonction exigera encore un plan et votre confirmation.</p>'}`;
       itemsZone.innerHTML = status.items.length ? status.items.map(item => `<article class="offline-item" data-item="${esc(item.id)}"><div class="card-head"><h3>${esc(item.computer || 'Import à examiner')}</h3>
         <span class="meta">${pill(item.state === 'Verified' ? 'ok' : item.state === 'Imported' ? 'info' : 'warn', states[item.state] || 'État inconnu')}</span></div>
-        <div class="kv-grid">${[['Identifiant du blob', item.id], ['Domaine', item.domain], [item.identityDeclared ? 'GUID AD déclaré, non vérifié' : 'GUID AD vérifié', item.expectedAdGuid],
-        [item.identityDeclared ? 'OU déclarée, non vérifiée' : 'OU vérifiée', item.targetOU], ['Import valable jusqu’à', formatDateTime(item.expiresAt)], ['Reçu', item.receiptId || 'Aucune application']]
-        .map(([k,v]) => `<span class="k">${esc(k)}</span><span class="v mono">${esc(v || 'inconnu')}</span>`).join('')}</div><p class="muted small">${esc(item.message)}</p>
+        ${facts([['Domaine', item.domain], [item.identityDeclared ? 'GUID AD déclaré, non vérifié' : 'GUID AD vérifié', item.expectedAdGuid],
+          [item.identityDeclared ? 'OU déclarée, non vérifiée' : 'OU vérifiée', item.targetOU, ouMarkup], ['Import valable jusqu’à', formatDateTime(item.expiresAt)]])}
+        <details class="op-details"><summary>Références de l’import</summary>
+          ${facts([['Identifiant du blob', item.id], ['Reçu', item.receiptId || 'Aucune application']])}
+        </details><p class="muted small">${esc(item.message)}</p>
         <div class="row-actions">${item.canPrepare ? `<button class="btn primary" type="button" data-prepare="${esc(item.id)}" data-allowed="${status.available === true}">Préparer l’application locale</button>` : ''}
         ${item.canObserve ? `<button class="btn" type="button" data-observe="${esc(item.id)}" data-allowed="true">Observer après redémarrage — accès AD</button>` : ''}</div></article>`).join('') : '<p class="muted">Aucun blob importé sur cette machine.</p>';
       applyVars(main);
@@ -123,7 +134,7 @@ export function render(main, ctx) {
         if (!alive || revision !== mine) return; validatePlan(plan, item); selected = plan;
         planZone.hidden = false; planZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('shield')}</span><h3>Application préparée pour ${esc(plan.computer)}</h3></div>
           <p>Le nom reste <strong class="mono">${esc(plan.computer)}</strong>. Domaine : <strong>${esc(plan.domain)}</strong>.</p>
-          <p class="muted small">GUID déclaré : ${esc(plan.expectedAdGuid)} · OU déclarée : ${esc(plan.targetOU)} · expiration : ${esc(formatDateTime(plan.expiresAt))}</p>
+          ${facts([['GUID déclaré', plan.expectedAdGuid], ['OU déclarée', plan.targetOU, ouMarkup], ['Valide jusqu’à', formatDateTime(plan.expiresAt)]])}
           ${(plan.warnings ?? []).map(w => `<p class="muted small">${esc(w)}</p>`).join('')}<button class="btn primary" type="button" data-apply>Confirmer et appliquer le blob</button>`;
         planZone.querySelector('[data-apply]').addEventListener('click', async () => {
           if (busy || selected !== plan) return;

@@ -221,7 +221,7 @@ try {
     assert.equal(await target.locator('input[value="local"]').isChecked(), true);
     assert.match(await target.innerText(), new RegExp(`Ce poste \\(${local}\\)`));
     assert.equal(await page.locator('[data-form="search"]').isHidden(), true);
-    await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+    await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
     assert.match(await page.locator('[data-zone="identity"]').innerText(), new RegExp(local));
     await page.locator('[data-form="rename"]').waitFor();
     await target.locator('input[value="remote"]').check();
@@ -231,7 +231,7 @@ try {
     assert.match(await page.locator('[data-zone="identity"]').innerText(), /Aucun poste sélectionné/);
     assert.equal(await page.locator('[data-form="rename"], [data-form="move"]').count(), 0);
     await target.locator('input[value="local"]').check();
-    await page.locator('[data-zone="identity"] .kv-grid').waitFor();
+    await page.locator('[data-zone="identity"] dl.one-identity-list').waitFor();
     assert.equal(await page.locator('[data-form="search"]').isHidden(), true);
     assert.match(await page.locator('[data-zone="identity"]').innerText(), new RegExp(local));
   });
@@ -242,7 +242,7 @@ try {
     await page.locator('[data-zone="identity"] [role="status"]').waitFor();
     assert.match(await page.locator('[data-zone="identity"]').innerText(), /n’est pas membre du domaine.*Ajouter ce PC au domaine/s);
     assert.equal(await page.locator('[data-form="rename"], [data-form="move"]').count(), 0);
-    assert.equal(await page.locator('[data-zone="identity"] .kv-grid').count(), 0);
+    assert.equal(await page.locator('[data-zone="identity"] dl.one-identity-list').count(), 0);
     await page.locator('.nav-item[data-id="plusieurspostes"]').click(); await ready('plusieurspostes');
     assert.equal(await page.locator('[data-form="search"] [name="query"]').getAttribute('placeholder'), null);
     assert.equal(await page.locator('[name="list"]').getAttribute('placeholder'), null);

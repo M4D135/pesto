@@ -7,6 +7,7 @@
 // automatiquement, les lignes restantes restent dans la file. À site identique le moteur conserve l’OU ; un
 // changement de site inclut son déplacement après renommage. La jonction reste hors de ce lot.
 import { icon } from '../icons.js';
+import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, toast, formatDateTime } from '../ui.js';
 import { refusal } from '../refusal.js';
 import { field, createForm, pill, bindCopy, confirmWrite } from '../kit/index.js';
@@ -27,35 +28,37 @@ function guessType(c) {
 }
 
 function layout() {
-  return `<div class="page">
+  return `<div class="page operator-page op-bulk">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('chip')}</span>
         <div class="titles"><h1 class="gradient-text">Plusieurs postes</h1>
-          <p class="subtitle">Collecte bornée, file contrôlée, import CSV local : chaque ligne est validée et relue avant toute exécution.</p></div></div>
+          <p class="subtitle">Sélectionnez les postes à renommer, puis vérifiez leurs nouveaux noms avant d’exécuter le lot.</p></div></div>
     </header>
-    <div class="grid">
-      <section class="card span-5 reveal spot">
+    <div class="op-sources">
+      <section class="card reveal spot">
         <div class="card-head"><span class="card-icon">${icon('search')}</span><h3>Recherche annuaire</h3></div>
         <form class="k-form" novalidate data-form="search"></form>
         <div data-zone="results" aria-live="polite"><p class="muted">Saisissez un nom ou un fragment.</p></div>
       </section>
-      <section class="card span-7 reveal spot">
+      <section class="card reveal spot">
         <div class="card-head"><span class="card-icon">${icon('copy')}</span><h3>Liste collée</h3></div>
         <form class="k-form" novalidate data-form="paste"></form>
         <div data-zone="paste-report" aria-live="polite"></div>
       </section>
-    </div>
-    <div class="grid">
-      <section class="card span-5 reveal spot">
+      <section class="card reveal spot">
         <div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Import CSV local</h3></div>
-        <p class="muted small">Colonnes admises : name${'·'}type${'·'}site${'·'}service (en-tête optionnel, « ; » ou « , »).
-          Le fichier est lu côté interface, borné à 256 Ko et ${MAX_ROWS} lignes, validé ligne à ligne, affiché avant tout envoi.</p>
-        <p class="muted small">Pour corriger un poste déjà sélectionné, réimportez son nom : les colonnes renseignées remplacent ses indications de type, site et service avant l’ajout à la file.</p>
+        <p class="muted small">Fichier CSV de ${MAX_ROWS} lignes et 256 Ko maximum.</p>
         <input type="file" accept=".csv,text/csv" data-act="csvfile" aria-label="Fichier CSV de postes">
+        <details class="op-details"><summary>Format du fichier CSV</summary>
+          <p>Colonnes dans l’ordre <code>name</code>, <code>type</code>, <code>site</code>, <code>service</code>. L’en-tête est facultatif. Séparez les colonnes par une virgule ou un point-virgule.</p>
+          <p>Pour corriger un poste sélectionné, réimportez son nom avec les nouvelles valeurs. Les lignes sont validées localement avant leur ajout à la file.</p>
+        </details>
         <div data-zone="csv-report" aria-live="polite"></div>
       </section>
-      <section class="card span-7 reveal spot" data-zone="selection">
-        <div class="card-head"><span class="card-icon">${icon('check')}</span><h3>Sélection — aperçu avant envoi</h3>
+    </div>
+    <div class="op-pair">
+      <section class="card reveal spot" data-zone="selection">
+        <div class="card-head"><span class="card-icon">${icon('check')}</span><h3>Postes sélectionnés</h3>
           <span class="meta" data-slot="sel-count"></span></div>
         <div data-zone="sel-list"><p class="muted">Aucun poste sélectionné.</p></div>
         <div class="row-actions">
@@ -65,31 +68,27 @@ function layout() {
         </div>
         <div data-zone="add-report" aria-live="polite"></div>
       </section>
+      <section class="card reveal spot" data-zone="queue">
+        <div class="card-head"><span class="card-icon">${icon('server')}</span><h3>File d’attente</h3>
+          <span class="meta" data-slot="queue-count"></span></div>
+        <div data-zone="queue-list"><p class="muted">File vide.</p></div>
+        <label class="op-pilot small"><input type="checkbox" data-act="pilot"> <span>Mode pilote · préparer et exécuter uniquement la première ligne</span></label>
+        <div class="row-actions">
+          <button class="btn primary" type="button" data-act="prepare" disabled>${icon('sparkles')}Préparer le lot</button>
+          <button class="btn" type="button" data-act="refreshqueue">${icon('refresh')}Rafraîchir</button>
+          <span class="muted small">Le moteur refuse les doublons, la jonction et au-delà de ${MAX_ROWS} postes.</span>
+        </div>
+      </section>
     </div>
-    <section class="card reveal spot" data-zone="queue">
-      <div class="card-head"><span class="card-icon">${icon('server')}</span><h3>File d’attente</h3>
-        <span class="meta" data-slot="queue-count"></span></div>
-      <div data-zone="queue-list"><p class="muted">File vide.</p></div>
-      <label class="small"><input type="checkbox" data-act="pilot"> Mode pilote : préparer et exécuter uniquement la première ligne</label>
-      <div class="row-actions">
-        <button class="btn" type="button" data-act="refreshqueue">${icon('refresh')}Rafraîchir</button>
-        <button class="btn primary" type="button" data-act="prepare" disabled>${icon('sparkles')}Préparer le lot</button>
-        <span class="muted small">Le moteur refuse les doublons, la jonction et au-delà de ${MAX_ROWS} postes.</span>
-      </div>
-    </section>
-    <section class="card reveal spot" data-zone="batch">
+    <section class="card reveal spot" data-zone="batch" hidden>
       <div class="card-head"><span class="card-icon">${icon('play')}</span><h3>Lot préparé</h3></div>
       <p class="muted">Aucun lot préparé : la préparation calcule un plan par poste et sert d’aperçu avant exécution.</p>
     </section>
-    <section class="card reveal spot" data-zone="receipt">
-      <div class="card-head"><span class="card-icon">${icon('file')}</span><h3>Reçus du lot</h3></div>
-      <p class="muted">Aucun lot exécuté dans cette session.</p>
-    </section>
-    <p class="muted small reveal">${icon('shield')} Garde-fous : un nom par poste vient de names.preview, jamais du CSV ;
-      préparation avec lectures et, si nécessaire, tâches temporaires de diagnostic ; aucun changement AD avant confirmation ; arrêt sur la
-      première ligne en échec ou incertaine ; aucune nouvelle exécution automatique. Le même site conserve l’OU
-      actuelle ; un changement de site inclut le déplacement après renommage. Le déplacement seul et la jonction
-      restent dans « Un poste » et « Ajouter ce PC ».</p>
+    <section class="card reveal spot" data-zone="receipt" hidden></section>
+    <details class="op-details"><summary>Fonctionnement du lot</summary>
+      <p>Le moteur calcule chaque nouveau nom et relit le poste à la préparation. Il peut créer une tâche temporaire de diagnostic. Sur le même site, le poste garde son OU. Un changement de site ajoute un déplacement après le renommage.</p>
+      <p>L’exécution s’arrête au premier résultat en échec ou incertain. Les lignes restantes restent dans la file. Le déplacement seul est disponible dans « Un poste » et la jonction dans « Ajouter ce PC ».</p>
+    </details>
   </div>`;
 }
 
@@ -182,7 +181,7 @@ export function render(main, ctx) {
       selCount.textContent = '';
     } else {
       selList.innerHTML = `<ul class="result-list">${[...selected.entries()].map(([name, o]) => `<li>
-        <span class="log-line"><span class="mono">${esc(name)}</span>
+        <span class="op-record"><span class="op-record-main mono">${esc(name)}</span>
         <span class="muted small">${esc(o.source)}${o.type ? ` · type ${esc(o.type)}` : ''}${o.site ? ` · site ${esc(o.site)}` : ''}${o.service ? ` · service ${esc(o.service)}` : ''}</span>
         <button class="btn ghost xs" type="button" data-drop="${esc(name)}" aria-label="Retirer ${esc(name)} de la sélection">${icon('x')}</button></span></li>`).join('')}</ul>`;
       selCount.textContent = `${selected.size} / ${MAX_ROWS}`;
@@ -201,7 +200,8 @@ export function render(main, ctx) {
   // ---------- search ----------
 
   const searchHost = main.querySelector('[data-form="search"]');
-  searchHost.innerHTML = field({ name: 'query', label: 'Nom ou fragment', type: 'search', required: true, mono: true });
+  searchHost.innerHTML = field({ name: 'query', label: 'Nom ou fragment', type: 'search', required: true, mono: true })
+    + `<div class="row-actions"><button class="btn" type="submit">${icon('search')}Rechercher</button></div>`;
   createForm(searchHost, {
     onChange: () => { searchSequence++; results.innerHTML = ''; },
     onSubmit: async (values) => {
@@ -288,9 +288,9 @@ export function render(main, ctx) {
       queueCountSlot.textContent = queueCount ? `${queueCount} / ${MAX_ROWS}` : '';
       if (!queueCount) { queueList.innerHTML = '<p class="muted">File vide.</p>'; }
       else {
-        queueList.innerHTML = `<ul class="result-list">${(items ?? []).map((q) => `<li><span class="log-line">${icon('chip')}
-          <span class="mono">${esc(q.computer)}</span>${q.newName && q.newName !== q.computer ? `<span>→</span><span class="mono">${esc(q.newName)}</span>` : ''}
-          <span class="muted small">${esc(KIND_LABEL[q.kind] ?? q.kind)} · ${esc(q.targetOU || 'OU du poste')} · ${esc(QUEUE_STATUS[q.status] ?? q.status)}</span>
+        queueList.innerHTML = `<ul class="result-list">${(items ?? []).map((q) => `<li><span class="op-record">
+          <span class="op-record-main"><span class="mono">${esc(q.computer)}</span>${q.newName && q.newName !== q.computer ? ` → <span class="mono">${esc(q.newName)}</span>` : ''}</span>
+          <span class="muted small">${esc(KIND_LABEL[q.kind] ?? q.kind)} · ${esc(QUEUE_STATUS[q.status] ?? q.status)}<br><span class="mono">${ouMarkup(q.targetOU || 'OU du poste')}</span></span>
           <button class="btn ghost xs" type="button" data-qdrop="${esc(q.id)}" aria-label="Retirer ${esc(q.computer)} de la file">${icon('trash')}</button></span></li>`).join('')}</ul>`;
         queueList.querySelectorAll('[data-qdrop]').forEach((b) => b.addEventListener('click', async () => {
           if (busy || !isActive()) return;
@@ -367,6 +367,7 @@ export function render(main, ctx) {
   // ---------- batch : préparation (aperçu) puis exécution unique ----------
 
   function paintBatch() {
+    batchZone.hidden = !lastBatch && !batchError;
     if (!lastBatch) {
       batchZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('play')}</span><h3>Lot préparé</h3></div>
         ${batchError ? refusalMarkup(batchError)
@@ -377,10 +378,10 @@ export function render(main, ctx) {
     }
     const rows = (lastBatch.items ?? []).map((p) => `<li><span class="log-line">${icon('chip')}
       <span class="mono">${esc(p.computer)}</span><span>→</span><span class="mono">${esc(p.newName || p.computer)}</span>
-      <span class="muted small">${esc(KIND_LABEL[p.kind] ?? p.kind)} · ${esc(p.targetOU || '—')}${p.entraLeaveRequired === true ? ' · retrait Entra à confirmer' : ''}</span></span></li>`).join('');
+      <span class="muted small">${esc(KIND_LABEL[p.kind] ?? p.kind)} · ${ouMarkup(p.targetOU || '—')}${p.entraLeaveRequired === true ? ' · retrait Entra à confirmer' : ''}</span></span></li>`).join('');
     batchZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('play')}</span><h3>Lot préparé — aperçu avant exécution</h3>
       <span class="meta">${pill('info', `${lastBatch.items?.length ?? 0} plan(s)`, { icon: 'chip' })}</span></div>
-      <ul class="result-list">${rows}</ul>
+      <ul class="result-list op-plans" aria-label="Plans du lot" tabindex="0">${rows}</ul>
       ${lastBatch.pilot ? `<p class="note">Mode pilote : une seule ligne sera envoyée. ${esc(lastBatch.remainingCount ?? 0)} ligne(s) resteront dans la file pour une nouvelle préparation.</p>` : ''}
       <div class="kv-grid"><span class="k">Lot</span><span class="v mono">${esc(lastBatch.batchId)}</span>
         <span class="k">Valide jusqu’à</span><span class="v">${esc(formatDateTime(lastBatch.expiresAt) ?? 'inconnue')}</span></div>
@@ -402,6 +403,7 @@ export function render(main, ctx) {
     setBusy(true);
     lastBatch = null;
     batchError = null;
+    batchZone.hidden = false;
     batchZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('play')}</span><h3>Lot préparé</h3></div>
       <p class="muted" aria-busy="true">Préparation en cours auprès du moteur…</p>`;
     try {
@@ -473,6 +475,7 @@ export function render(main, ctx) {
         : '';
       const incompleteLine = !complete && !res?.stopped
         ? '<p class="muted" role="alert">Les reçus reçus ne correspondent pas à toutes les lignes du lot préparé. Le lot reste à vérifier dans les interventions ; aucune ligne n’est rejouée automatiquement.</p>' : '';
+      receiptZone.hidden = false;
       receiptZone.innerHTML = head + stopLine + incompleteLine + receipts.map(receiptMarkup).join('');
       applyVars(receiptZone);
       const summary = needsReview ? 'Lot à vérifier : consultez chaque reçu avant toute nouvelle action.' : `Lot confirmé : ${receipts.length} reçu(s).`;

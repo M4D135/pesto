@@ -7,9 +7,7 @@ import { KIND_LABEL, STATUS_LABEL } from '../writeflow.js';
 
 const UNREAD_TIP = 'Valeur inconnue : lecture impossible, jamais remplacée par 0.';
 
-function kpiCard(label, value, { tone = 'accent', foot = '', icon: name = 'info' } = {}) {
-  // span-3 obligatoire : .grid est en 12 colonnes (layout.css) — sans classe span, chaque carte KPI s'écrase à
-  // 1/12 de largeur (défaut constaté en fenêtre réelle le 25/10 : texte coupé, grand espace vide à droite).
+function kpiCard(label, { tone = 'accent', foot = '', icon: name = 'info' } = {}) {
   return `<section class="card kpi reveal spot span-3" data-tone="${tone}">
     <span class="label">${icon(name)}${esc(label)}</span>
     <b class="value" data-kpi="${esc(label)}">—</b>
@@ -17,23 +15,23 @@ function kpiCard(label, value, { tone = 'accent', foot = '', icon: name = 'info'
 }
 
 function layout() {
-  return `<div class="page">
+  return `<div class="page suivi-page home-page">
     <header class="page-header reveal">
       <div class="head-row"><span class="page-icon">${icon('home')}</span>
         <div class="titles"><h1 class="gradient-text">Accueil</h1>
-          <p class="subtitle">Vue d’ensemble du parc simulé ou réel, selon le moteur connecté.</p></div></div>
+          <p class="subtitle">État du parc et dernières interventions.</p></div></div>
       <div class="actions">
         <button class="btn" type="button" data-act="refresh">${icon('refresh')}Rafraîchir</button>
         <button class="btn primary" type="button" data-act="noms">${icon('star')}Noms disponibles</button>
       </div>
     </header>
-    <div class="grid" data-zone="kpis" aria-busy="true">
-      ${kpiCard('Postes suivis', null, { tone: 'accent', icon: 'monitor', foot: 'Ordinateurs du périmètre lu' })}
-      ${kpiCard('Noms libres', null, { tone: 'ok', icon: 'star', foot: 'Disponibilités confirmées par lecture' })}
-      ${kpiCard('Redémarrages en attente', null, { tone: 'warn', icon: 'power', foot: 'D’après les reçus durables relus' })}
-      ${kpiCard('Résultats à vérifier', null, { tone: 'alert', icon: 'eye', foot: 'Reçus incertains relus : jamais rejoués' })}
+    <div class="grid home-kpis" data-zone="kpis" aria-busy="true">
+      ${kpiCard('Postes suivis', { tone: 'accent', icon: 'monitor', foot: 'Ordinateurs du périmètre lu' })}
+      ${kpiCard('Noms libres', { tone: 'ok', icon: 'star', foot: 'Confirmés par la dernière lecture' })}
+      ${kpiCard('Redémarrages en attente', { tone: 'warn', icon: 'power', foot: 'D’après les reçus durables' })}
+      ${kpiCard('Résultats à vérifier', { tone: 'alert', icon: 'eye', foot: 'Reçus à l’état incertain' })}
     </div>
-    <div class="grid">
+    <div class="grid home-panels">
       <section class="card span-7 reveal spot" data-zone="activity" aria-busy="true">
         <div class="card-head"><span class="card-icon">${icon('activity')}</span><h3>Dernières interventions</h3>
           <span class="meta"><button class="btn ghost sm" type="button" data-act="interventions">Tout voir</button></span></div>
@@ -47,7 +45,7 @@ function layout() {
     <section class="card reveal spot" data-zone="session">
       <div class="card-head"><span class="card-icon">${icon('wifi')}</span><h3>Session</h3>
         <span class="meta" data-slot="mode"></span></div>
-      <p class="muted" data-slot="session-line">Lecture de la session…</p>
+      <div class="home-facts" data-slot="session-line">Lecture de la session…</div>
     </section>
   </div>`;
 }
@@ -59,12 +57,14 @@ function renderActivity(zone, receipts, history) {
       ${historyNote(history)}`;
     return;
   }
+  const receiptStates = { refused: ['alert', 'x'], uncertain: ['warn', 'eye'], pendingRestart: ['warn', 'power'],
+    simulated: ['info', 'sparkles'], succeeded: ['ok', 'check'] };
   const events = receipts.map((r) => ({
     when: r.time,
     title: `${esc(KIND_LABEL[r.kind] ?? r.kind)} · ${esc(r.computer)}${r.newName && r.newName !== r.computer ? ` → ${esc(r.newName)}` : ''}`,
     text: r.message ?? '',
-    tone: r.status === 'refused' ? 'alert' : r.status === 'uncertain' ? 'warn' : r.mode === 'simulation' ? 'info' : 'ok',
-    icon: r.mode === 'simulation' ? 'sparkles' : 'check',
+    tone: receiptStates[r.status]?.[0] ?? 'off',
+    icon: receiptStates[r.status]?.[1] ?? 'info',
     meta: `${r.mode === 'simulation' ? 'Simulé' : 'Réel'} · ${esc(STATUS_LABEL[r.status] ?? r.status ?? 'inconnu')}`,
   }));
   zone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('activity')}</span><h3>Dernières interventions</h3>
@@ -119,7 +119,8 @@ export function render(main, ctx) {
       : s.readOnly ? pill('accent', 'Lecture seule', { icon: 'lock', tip: 'Aucune écriture admise.' })
       : pill('ok', 'Annuaire réel', { icon: 'shield', tip: 'Faits observés sur ce poste.' });
     modeSlot.innerHTML = modePill;
-    sessionLine.textContent = `Poste ${s.computer ?? 'inconnu'} · compte ${s.account ?? 'inconnu'} · domaine ${s.domain ?? 'non connecté'} · moteur ${s.version ?? '?'}`;
+    sessionLine.innerHTML = [['Poste', s.computer], ['Compte', s.account], ['Domaine', s.domain ?? 'non connecté'], ['Moteur', s.version]]
+      .map(([label, value]) => `<div><span>${label}</span><strong>${esc(value ?? 'inconnu')}</strong></div>`).join('');
   }
 
   async function load(inventory = true) {

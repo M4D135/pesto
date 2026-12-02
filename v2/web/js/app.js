@@ -109,7 +109,7 @@ function navMarkup() {
 function topbarMarkup() {
   const themes = THEMES.map((t) => `<button type="button" data-set="${t.id}" aria-pressed="false" aria-label="${esc(t.label)}" data-tip="${esc(t.label)}">${icon(t.icon)}</button>`).join('');
   return `<header class="topbar">
-    <button class="search-trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
+    <button class="search-trigger" type="button" aria-label="Aller à un écran ou une commande" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
       ${icon('search')}<span>Aller à un écran, une commande…</span><kbd>Ctrl K</kbd>
     </button>
     <div class="topbar-spacer"></div>

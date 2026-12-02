@@ -217,7 +217,7 @@ try {
     await page.reload(); await ready('journal');
     assert.equal(await page.locator('.nav-toggle').getAttribute('aria-expanded'), 'false');
   });
-  for (const [width, columns] of [[1600, 4], [1200, 2], [850, 1]]) await check(`Accueil ${width}px : ${columns} indicateurs par rangée, sans débordement`, async () => {
+  for (const [width, columns] of [[1280, 4], [680, 2], [340, 1]]) await check(`Accueil ${width}px : ${columns} indicateurs par rangée, sans débordement`, async () => {
     await page.setViewportSize({ width, height: 1000 }); await go('accueil');
     const rects = await page.locator('.kpi').evaluateAll((els) => els.map((el) => {
       const { x, y, width } = el.getBoundingClientRect(); return { x, y, width };

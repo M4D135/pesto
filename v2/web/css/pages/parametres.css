@@ -324,3 +324,23 @@
 }
 /* La liste des sites occupe toute la largeur de sa carte : une OU complète tient sur une ligne. */
 .main[data-page="parametres"] textarea[name="sites"] { display: block; width: 100%; min-height: 9rem; resize: vertical; }
+
+/* Keep the settings sections within reach on laptops while retaining the four live status tiles. */
+.main[data-page="parametres"] .pr-chips:empty { display: none; }
+@container pr-page (min-width: 760px) and (max-width: 1150px) {
+  .main[data-page="parametres"] .pr-hero { padding: var(--s5); }
+  .main[data-page="parametres"] .pr-hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); }
+  .main[data-page="parametres"] .pr-pulse { gap: var(--s2); }
+  .main[data-page="parametres"] .pr-pulse-tile { min-height: 78px; padding: var(--s2); }
+  .main[data-page="parametres"] .pr-layout { margin-top: var(--s4); }
+}
+@container pr-page (max-width: 759px) {
+  .main[data-page="parametres"] .pr-hero { padding: var(--s4); }
+  .main[data-page="parametres"] .pr-hero-grid { gap: var(--s3); }
+  .main[data-page="parametres"] .pr-pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .main[data-page="parametres"] .pr-pulse-tile { min-height: 0; padding: var(--s2); grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .main[data-page="parametres"] .pr-pulse-tile > span { grid-column: 1; grid-row: auto; }
+  .main[data-page="parametres"] .pr-pulse-ico { width: 28px; height: 28px; }
+  .main[data-page="parametres"] .pr-layout { margin-top: var(--s3); gap: var(--s3); }
+  .main[data-page="parametres"] .pr-nav ul { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+}

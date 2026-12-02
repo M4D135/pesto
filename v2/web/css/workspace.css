@@ -1,0 +1,27 @@
+/* Space around Pesto screens scales with the window, while controls retain their normal size. */
+.main > .page { padding: clamp(14px, 1.4vw, 24px) clamp(12px, 1.65vw, 28px) var(--s8); }
+.shell .nav .nav-item .nav-label { white-space: normal; line-height: 1.2; }
+.shell .nav .nav-item { min-height: 40px; }
+.topbar { container: toolbar / inline-size; }
+.topbar .theme-switch [data-tip]::after {
+  top: calc(100% + 6px); bottom: auto; left: auto; right: 0; transform: none;
+  visibility: hidden;
+}
+.topbar .theme-switch [data-tip]:is(:hover, :focus-visible)::after { visibility: visible; }
+@container toolbar (max-width: 540px) {
+  .topbar .search-trigger { flex: 0 0 36px; width: 36px; justify-content: center; padding: 0; }
+  .topbar .search-trigger :is(span,kbd) { display: none; }
+  .topbar .mode-chip { flex: 0 1 auto; min-width: 0; }
+  .topbar .mode-chip .txt { overflow: hidden; text-overflow: ellipsis; }
+  .topbar .theme-switch button { width: 28px; }
+  .topbar .topbar-spacer { min-width: 0; }
+}
+.k-dlg-body { min-width: 0; overflow-wrap: anywhere; }
+.k-dlg-body .mono { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 600px), (max-height: 650px) {
+  .k-dlg-layer { padding: var(--s2); }
+  .k-dlg { max-height: calc(100dvh - var(--s4)); }
+  .k-dlg-head, .k-dlg-foot { flex-shrink: 0; }
+  .k-dlg-foot { flex-wrap: wrap; }
+  .k-dlg-foot .btn { max-width: 100%; height: auto; min-height: 38px; white-space: normal; }
+}

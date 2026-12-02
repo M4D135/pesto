@@ -73,7 +73,15 @@ try {
             if (request.op === 'names.preview' && control.nameClaimed) args.alternative = true;
             const stagingOu = 'OU=Staging,OU=Postes,DC=example,DC=local';
             const staging = control.preprod && request.args.purpose === 'join';
+            // Explicit restart of the receipt just returned: the demonstration world refuses these real decisions.
+            const executed = control.lastReceipt;
+            if (request.op === 'receipts.prepareRestart' && executed?.id !== request.args.id) throw Object.assign(new Error('Reçu inconnu du banc.'), { code: 'receipt.missing' });
             const data = request.op === 'reservations.list' ? { items: [] }
+              : request.op === 'receipts.prepareRestart' ? { planId: 'restart-plan', receiptId: executed.id, action: 'restart', mode: 'live',
+                computer: executed.computer, newName: executed.newName, domain: 'example.local', targetComputer: executed.computer,
+                confirmationName: executed.computer, expiresAt: '2099-01-01T00:00:00Z', warnings: [], ...control.restartPlanPatch }
+              : request.op === 'receipts.restart' ? { receipt: structuredClone(executed), restart: { id: 'restart-fixture',
+                status: control.restartStatus ?? 'accepted', computer: executed.computer, utc: '2026-12-02T10:00:00Z' } }
               : request.op === 'configuration.status' ? { configured: true, configurationState: 'valid', requiresDecision: false }
               : staging && request.op === 'directory.sites' ? { locked: true, items: [{ id: 'PREPROD', name: 'Préproduction', code: 'PR', selector: stagingOu, ou: stagingOu }] }
               : staging && request.op === 'directory.services' ? { locked: true, items: [{ code: '765', name: '765' }] }
@@ -126,6 +134,7 @@ try {
               data.restartRequired = data.status === 'pendingRestart';
               if (control.operationReceiptPatch) Object.assign(data, control.operationReceiptPatch);
               if (control.receiptIdentityLowerCase) for (const field of ['computer', 'newName', 'targetOU']) data[field] = data[field]?.toLowerCase();
+              control.lastReceipt = structuredClone(data);
             }
             if (request.op === 'queue.execute') {
               data.receipts = data.receipts.map((receipt) => ({ ...receipt, mode: 'live · test navigateur', status: control.status, restartRequired: control.status === 'pendingRestart' }));
@@ -221,9 +230,10 @@ try {
     await page.locator(`[data-form="${form}"] button[type="submit"]`).click();
     await page.locator('main .name-preview .name').waitFor();
   };
+  const restartDialog = (page) => page.locator('.k-dlg:has([data-id="restart"])');
   const confirm = async (page, act, { typed = false } = {}) => {
     await page.locator(`[data-act="${act}"]`).click();
-    const dialog = page.locator('.k-dlg'); await dialog.waitFor();
+    const dialog = page.locator('.k-dlg:has(.k-cw-target)'); await dialog.waitFor();
     if (typed) {
       const target = await dialog.locator('.k-cw-target b').innerText();
       await dialog.locator('.k-cw-typed input').pressSequentially(target);
@@ -294,7 +304,7 @@ try {
         }, { kind, status });
         const toasts = await page.locator('.toasts').innerText();
         assert.doesNotMatch(toasts, /terminé/);
-        if (status === 'pendingRestart') assert.match(toasts, /redémarrage à planifier/);
+        if (status === 'pendingRestart') assert.match(toasts, /redémarrez le poste pour terminer/);
         if (status === 'uncertain') assert.match(toasts, /résultat incertain/);
         if (status === 'refused') assert.match(toasts, /refusé/);
         if (kind === 'rename' && status !== 'succeeded') {
@@ -303,9 +313,92 @@ try {
         }
         if (kind === 'join' && status !== 'succeeded') assert.equal(await page.evaluate(() => window.fixture.calls.filter((c) => c.op === 'session.info').length), 1);
         assert.equal(await page.evaluate(() => window.fixture.calls.filter((c) => c.op === 'operation.execute').length), kind === 'move' ? 2 : 1);
+        // The restart window opens only once a join or a rename is done and waits for it; nothing is requested by itself.
+        const offered = status === 'pendingRestart' && kind !== 'move';
+        if (offered) await restartDialog(page).waitFor();
+        assert.equal(await restartDialog(page).count(), offered ? 1 : 0);
+        assert.equal(await page.evaluate(() => window.fixture.calls.filter((c) => /restart/i.test(c.op)).length), 0);
       } finally { await page.close(); }
     });
   }
+  const restartOffer = async (kind, options = {}) => {
+    const page = await makePage(kind === 'join' ? 'ajouter' : 'unposte', kind, 'pendingRestart', options);
+    if (kind !== 'join') await selectComputer(page);
+    await preview(page, kind === 'join' ? 'join' : 'rename');
+    await confirm(page, kind === 'join' ? 'add' : 'apply');
+    const dialog = restartDialog(page); await dialog.waitFor();
+    // The screen's main button and its line of text now carry the next step.
+    const main = page.locator(kind === 'join' ? '[data-act="add"]' : '[data-act="apply"]');
+    const hint = page.locator(kind === 'join' ? '[data-slot="add-hint"]' : '[data-slot="rhint"]');
+    return { page, dialog, main, hint, calls: (op) => page.evaluate((op) => window.fixture.calls.filter((c) => c.op === op), op) };
+  };
+  for (const kind of ['join', 'rename']) await check(`${kind} : le bouton principal devient « Redémarrer maintenant », la fenêtre s’ouvre, une seule demande`, async () => {
+    const { page, dialog, main, hint, calls } = await restartOffer(kind, { viewport: { width: 1366, height: 768 } });
+    try {
+      const computer = kind === 'join' ? 'NOUVEAU-PC' : 'P111301PAINF001';
+      assert.match(await dialog.locator('h2').innerText(), kind === 'join' ? /Jonction effectuée/ : /Renommage effectué/);
+      assert.match(await dialog.innerText(), new RegExp(computer));
+      assert.match(await main.innerText(), /Redémarrer maintenant/);
+      assert.match(await hint.innerText(), kind === 'join' ? /Jonction effectuée\. Redémarrez ce PC pour terminer\./ : /Renommage effectué\. Redémarrez P111301PAINF001 pour terminer\./);
+      assert.equal(await main.evaluate((el) => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }), true);
+      assert.equal((await calls('receipts.prepareRestart')).length, 0);
+      await dialog.locator('[data-id="restart"]').click(); await dialog.waitFor({ state: 'hidden' });
+      await page.locator('.toasts').getByText(/Demande de redémarrage acceptée/).waitFor();
+      assert.match(await main.innerText(), /Redémarrage demandé/);
+      assert.equal(await main.isDisabled(), true);
+      assert.match(await hint.innerText(), /Demande de redémarrage acceptée/);
+      const card = page.locator('[data-zone="receipt"] .receipt-card');
+      assert.equal(await card.getAttribute('data-status'), 'pendingRestart');
+      assert.deepEqual((await calls('receipts.prepareRestart')).map((c) => c.args), [{ id: await card.getAttribute('data-receipt') }]);
+      assert.deepEqual((await calls('receipts.restart')).map((c) => c.args), [{ planId: 'restart-plan', confirmationName: computer }]);
+      assert.equal(await page.locator('.k-dlg').count(), 0);
+      assert.equal((await calls('operation.execute')).length, 1);
+    } finally { await page.close(); }
+  });
+  for (const kind of ['join', 'rename']) await check(`${kind} : « Plus tard » ne demande rien, le bouton principal rouvre la fenêtre`, async () => {
+    const { page, dialog, main, calls } = await restartOffer(kind);
+    try {
+      await dialog.locator('[data-id="later"]').click(); await dialog.waitFor({ state: 'hidden' });
+      assert.equal((await calls('receipts.prepareRestart')).length, 0);
+      assert.equal(await main.isEnabled(), true);
+      // Editing the form afterwards must not take the restart away from the main button.
+      if (kind === 'join') { await page.locator('[data-form="join"] [name="service"]').fill('ADM'); assert.match(await main.innerText(), /Redémarrer maintenant/); }
+      await main.click(); await dialog.waitFor();
+      await dialog.locator('[data-id="restart"]').click();
+      await page.locator('.toasts').getByText(/Demande de redémarrage acceptée/).waitFor();
+      assert.equal((await calls('receipts.restart')).length, 1);
+      assert.equal((await calls('operation.execute')).length, 1);
+    } finally { await page.close(); }
+  });
+  await check('Fenêtre de redémarrage : cible étrangère refusée, aucune demande envoyée', async () => {
+    const { page, dialog, main, hint, calls } = await restartOffer('join', { restartPlanPatch: { targetComputer: 'OTHER-PC', confirmationName: 'OTHER-PC' } });
+    try {
+      await dialog.locator('[data-id="restart"]').click();
+      await page.locator('.toasts').getByText(/ne prouve pas la cible/).waitFor();
+      assert.equal(await hint.getAttribute('role'), 'alert');
+      assert.match(await main.innerText(), /Redémarrer maintenant/);
+      assert.equal((await calls('receipts.restart')).length, 0);
+    } finally { await page.close(); }
+  });
+  await check('Fenêtre de redémarrage : demande refusée signalée, nouvelle demande possible', async () => {
+    const { page, dialog, main, hint, calls } = await restartOffer('rename', { restartStatus: 'refused' });
+    try {
+      await dialog.locator('[data-id="restart"]').click();
+      await page.locator('.toasts').getByText(/Demande de redémarrage refusée/).waitFor();
+      assert.equal(await hint.getAttribute('role'), 'alert');
+      assert.equal(await main.isEnabled(), true);
+      assert.equal((await calls('receipts.restart')).length, 1);
+    } finally { await page.close(); }
+  });
+  await check('Un poste : après un renommage, choisir un autre poste rend le bouton à son action', async () => {
+    const { page, dialog, main } = await restartOffer('rename');
+    try {
+      await dialog.locator('[data-id="later"]').click(); await dialog.waitFor({ state: 'hidden' });
+      await selectComputer(page, 'S111301PAADM001');
+      assert.match(await main.innerText(), /Appliquer le renommage/);
+      assert.equal(await restartDialog(page).count(), 0);
+    } finally { await page.close(); }
+  });
   for (const [kind, label, operationReceiptPatch] of [
     ['join', 'poste étranger', { computer: 'OTHER-PC' }],
     ['rename', 'nom final étranger', { newName: 'OTHER-PC' }],

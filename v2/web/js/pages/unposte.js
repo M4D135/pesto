@@ -10,6 +10,7 @@ import { field, createForm, pill } from '../kit/index.js';
 import { completePreview } from '../state.js';
 import { serviceCodeSpec } from '../service-code.js';
 import { confirmAndExecute, refusalMarkup, receiptMarkup, receiptFeedback } from '../writeflow.js';
+import { stageRestart } from './receipt-actions.js';
 
 const TYPES = [
   { value: 'P', label: 'Portable' },
@@ -114,6 +115,7 @@ export function render(main, ctx) {
   const rpreview = main.querySelector('[data-zone="rpreview"]');
   const renameTarget = main.querySelector('[data-zone="rename"] [data-slot="operation-target"]');
   const apply = main.querySelector('[data-act="apply"]');
+  const applyLabel = apply.innerHTML;
   const rhint = main.querySelector('[data-slot="rhint"]');
   const moveZone = main.querySelector('[data-zone="move"]');
   const receiptZone = main.querySelector('[data-zone="receipt"]');
@@ -177,6 +179,8 @@ export function render(main, ctx) {
   function resetRenameAction(reason = '', computer = '') {
     apply.disabled = true;
     apply.onclick = null;
+    apply.innerHTML = applyLabel; // it may have been showing an operation in progress or the restart
+    apply.removeAttribute('aria-busy');
     rhint.textContent = reason;
     renameTarget.textContent = computer ? ' ' + computer : '';
     renameZone.replaceChildren();
@@ -475,6 +479,8 @@ export function render(main, ctx) {
       const kind = changedSite ? 'renameMove' : 'rename';
       busy = true;
       apply.disabled = true;
+      const otherAction = moveZone.querySelector('[data-act="domove"]');
+      const otherWasOff = otherAction?.disabled;
       const preparing = document.createElement('p');
       preparing.className = 'muted small';
       preparing.setAttribute('role', 'status');
@@ -492,12 +498,19 @@ export function render(main, ctx) {
         const guardedCall = (op, args) => {
           if (!alive || selected !== selectionToken || current !== target || token !== renameToken || renamePreview?.previewId !== previewId)
             throw Object.assign(new Error('Le poste ou les choix ont changé : préparez un nouveau plan.'), { code: 'plan.contextChanged' });
+          if (op === 'operation.execute') {
+            if (otherAction) otherAction.disabled = true;
+            apply.innerHTML = `${icon('sync')}Renommage en cours…`;
+            apply.setAttribute('aria-busy', 'true');
+            rhint.textContent = 'Renommage en cours. Ne fermez pas Pesto.';
+          }
           return ctx.call(op, args);
         };
         const outcome = await confirmAndExecute(guardedCall, plan, {
           title: `Confirmer le ${plan.kind === 'renameMove' ? 'renommage et déplacement' : 'renommage'}`,
           message: 'Une seule exécution, liée à cet aperçu. Aucun redémarrage automatique.',
           targetKind: 'le nouveau nom',
+          confirmLabel: 'Confirmer le renommage',
         });
         if (!isActive()) return;
         if (outcome.ok) {
@@ -508,7 +521,17 @@ export function render(main, ctx) {
           renamePreview = null;
           paintPreview();
           if (result.confirmed) { busy = false; select(outcome.receipt?.newName ?? target.name, false); }
-          else requireFreshInspection(result.text);
+          else {
+            requireFreshInspection(result.text);
+            // As in V1, the main button now offers the restart of the computer just renamed.
+            if (stageRestart(outcome.receipt, ctx, { button: apply, hint: rhint, isActive })) {
+              const done = outcome.receipt.kind === 'renameMove' ? 'Renommage et déplacement effectués' : 'Renommage effectué';
+              identity.innerHTML = `${identityHeading(done, pill('warn', 'Redémarrage en attente', { icon: 'power' }))}
+                <p role="status"><strong class="mono">${esc(outcome.receipt.computer)}</strong> → <strong class="mono">${esc(outcome.receipt.newName)}</strong> : le nouveau nom sera actif après le redémarrage.</p>`;
+              rpreview.innerHTML = `<div class="name-preview"><span class="one-proposal"><span class="one-result-caption">Nouveau nom</span>
+                <b class="name mono">${esc(outcome.receipt.newName)}</b></span></div>`;
+            }
+          }
           paintMove();
         } else if (outcome.reason === 'cancelled' && selected === selectionToken && token === renameToken) {
           // Preparation consumed the preview. The next click obtains a fresh name and asks for confirmation again.
@@ -536,6 +559,8 @@ export function render(main, ctx) {
       } finally {
         preparing.remove();
         busy = false;
+        if (apply.getAttribute('aria-busy') === 'true') { apply.innerHTML = applyLabel; apply.removeAttribute('aria-busy'); rhint.textContent = ''; }
+        if (otherAction?.isConnected) otherAction.disabled = otherWasOff;
         if (alive && current === target && renamePreview) apply.disabled = !capRename.enabled || !!blocked;
       }
     };
@@ -628,6 +653,7 @@ export function render(main, ctx) {
       if (busy || current !== inspected || blocked || !form.validate()) return;
       const target = current;
       const destination = form.values().site;
+      const applyWasOff = apply.disabled;
       busy = true;
       result.replaceChildren();
       const preparing = document.createElement('p');
@@ -647,6 +673,7 @@ export function render(main, ctx) {
         const guardedCall = (op, args) => {
           if (!alive || current !== target || form.values().site !== destination)
             throw Object.assign(new Error('Le poste ou la destination a changé : préparez un nouveau déplacement.'), { code: 'plan.contextChanged' });
+          if (op === 'operation.execute') { moveButton.innerHTML = `${icon('folder')}Déplacement en cours…`; moveButton.setAttribute('aria-busy', 'true'); moveButton.disabled = true; apply.disabled = true; }
           return ctx.call(op, args);
         };
         const outcome = await confirmAndExecute(guardedCall, plan, {
@@ -672,6 +699,11 @@ export function render(main, ctx) {
       } finally {
         preparing.remove();
         busy = false;
+        // A confirmed move repaints this card; otherwise the button goes back to its action.
+        if (moveButton.isConnected && moveButton.getAttribute('aria-busy') === 'true') {
+          moveButton.innerHTML = `${icon('folder')}Déplacer le poste`; moveButton.removeAttribute('aria-busy'); moveButton.disabled = false;
+          if (current === target) apply.disabled = applyWasOff;
+        }
       }
     });
   }

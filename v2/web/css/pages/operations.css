@@ -75,7 +75,7 @@
 .op-join .op-join-result > .row-actions {
   align-items: start; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border);
 }
-.op-join [data-slot="add-hint"] { flex-basis: 100%; }
+.op-join .op-join-result > .row-actions > [data-slot="add-hint"] { flex-basis: 100%; }
 .op-join [data-offline-status]:not(:empty) { margin-top: var(--s3); }
 .op-names [data-zone="result"] { --tone: var(--ok-mark); }
 .op-names .name-preview { border-color: color-mix(in srgb, var(--accent) 25%, var(--border)); }

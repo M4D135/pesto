@@ -52,7 +52,7 @@ export function receiptFeedback(receipt) {
   const ending = ['renameMove', 'attributes'].includes(receipt?.kind) ? 's' : ['rename', 'move'].includes(receipt?.kind) ? '' : 'e';
   if (receipt?.mode === 'simulation' && receipt.status === 'simulated') return { confirmed: true, tone: 'info', text: `${action} simulé${ending} : aucun effet réel.` };
   if (receipt?.status === 'succeeded' && receipt.restartRequired !== true) return { confirmed: true, tone: 'ok', text: `${action} confirmé${ending} par le moteur.` };
-  if (receipt?.status === 'pendingRestart' || (receipt?.status === 'succeeded' && receipt.restartRequired === true)) return { confirmed: false, tone: 'warn', text: `${action} accepté${ending} : redémarrage à planifier, puis état à vérifier dans Interventions.` };
+  if (receipt?.status === 'pendingRestart' || (receipt?.status === 'succeeded' && receipt.restartRequired === true)) return { confirmed: false, tone: 'ok', text: `${action} effectué${ending} : redémarrez le poste pour terminer.` };
   if (receipt?.status === 'refused') return { confirmed: false, tone: 'alert', text: `${action} refusé${ending}. Consultez le reçu avant toute nouvelle action.` };
   return { confirmed: false, tone: 'warn', text: `${action} : résultat incertain. Vérifiez l’état dans Interventions ; aucune suite automatique.` };
 }

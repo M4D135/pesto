@@ -1,8 +1,8 @@
 // Explicit actions attached to one immutable business receipt. No implicit retry, reboot, or success projection.
 import { icon } from '../icons.js';
-import { esc, formatDateTime } from '../ui.js';
+import { esc, formatDateTime, errorText, toast } from '../ui.js';
 import { refusal } from '../refusal.js';
-import { confirmWrite } from '../kit/index.js';
+import { confirmWrite, openDialog } from '../kit/index.js';
 
 const phases = new Set(['Running', 'PendingRestart', 'Partial', 'MoveReady', 'Protection', 'Uncertain']);
 const realMode = (mode) => mode === 'live' || (typeof mode === 'string' && mode.startsWith('live · '));
@@ -89,7 +89,7 @@ export async function acknowledgeReceipt(receipt, context) {
     message: 'Acquittement enregistré. Le résultat et les effets de l’opération restent inchangés.' };
 }
 
-export async function restartFromReceipt(receipt, context) {
+export async function restartFromReceipt(receipt, context, confirmed = false) {
   const { call, session, isCurrent } = context;
   if (!isCurrent() || !canRestartReceipt(receipt, session())) throw staleError();
   const plan = await call('receipts.prepareRestart', { id: receipt.id });
@@ -97,7 +97,7 @@ export async function restartFromReceipt(receipt, context) {
   if (!validPlan(plan, receipt, 'restart', session()) || ![receipt.computer, receipt.newName].includes(plan.targetComputer)
     || !hasText(plan.targetComputer) || plan.confirmationName !== plan.targetComputer)
     throw refusal('Le plan ne prouve pas la cible du redémarrage. Aucune demande envoyée.');
-  const answer = await confirmWrite({
+  const answer = confirmed ? 'confirm' : await confirmWrite({
     title: 'Confirmer le redémarrage du poste', badge: 'Redémarrage Windows explicite',
     message: 'Enregistrez votre travail et prévenez les utilisateurs du poste. Pesto demandera maintenant son redémarrage, sans forcer la fermeture des applications. Une demande acceptée ne prouve pas que le poste a redémarré ; son état devra être vérifié ensuite.'
       + (String(receipt.code) === '89' ? ' Le résultat partiel 89 reste conservé. Ce redémarrage ne relance pas le déplacement.' : ''),
@@ -121,4 +121,54 @@ export async function restartFromReceipt(receipt, context) {
     : restart.status === 'refused' ? 'Demande de redémarrage refusée. Consultez la raison avant toute nouvelle préparation.'
       : 'Demande de redémarrage incertaine. Aucun nouvel envoi : vérifiez le poste et conservez les preuves.';
   return { receipt: { ...result.receipt, restartRequest: restart }, message: message + (result.message ? ' ' + result.message : '') };
+}
+
+// Once a join or a rename is done and only waits for its restart, the screen's main button becomes « Redémarrer
+// maintenant », as in V1, and the restart window opens. « Plus tard » leaves that button available. The click in
+// the window is the operator's confirmation; the engine plan is then prepared, checked and sent once.
+export function stageRestart(receipt, ctx, { button, hint, isActive }) {
+  if (receipt?.status !== 'pendingRestart' || !canRestartReceipt(receipt, ctx.session())) return false;
+  let current = receipt, running = false;
+  const done = { join: 'Jonction effectuée', renameMove: 'Renommage et déplacement effectués' }[receipt.kind] ?? 'Renommage effectué';
+  const renamed = receipt.newName && receipt.newName !== receipt.computer;
+  const say = (text, alert = false) => { hint.textContent = text; hint.setAttribute('role', alert ? 'alert' : 'status'); };
+  const paint = () => {
+    const allowed = canRestartReceipt(current, ctx.session());
+    button.innerHTML = `${icon('power')}${allowed ? 'Redémarrer maintenant' : 'Redémarrage demandé'}`;
+    button.disabled = !allowed;
+    button.removeAttribute('aria-busy');
+  };
+  async function offer() {
+    if (running || !isActive() || !canRestartReceipt(current, ctx.session())) return;
+    running = true;
+    try {
+      const answer = await openDialog({
+        title: done, icon: 'power', size: 'sm',
+        body: `<p><strong class="mono">${esc(receipt.computer)}</strong>${renamed ? ` → <strong class="mono">${esc(receipt.newName)}</strong>` : ''}</p>
+          <p class="muted">Un redémarrage est nécessaire pour terminer. Enregistrez le travail en cours : rien n’est fermé de force.</p>`,
+        actions: [{ id: 'later', label: 'Plus tard', safe: true }, { id: 'restart', label: 'Redémarrer maintenant', icon: 'power', primary: true }],
+      }).result;
+      if (answer !== 'restart' || !isActive()) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      say('Vérification du poste, puis demande de redémarrage…');
+      const result = await restartFromReceipt(current, { call: ctx.call, session: ctx.session, isCurrent: isActive }, true);
+      if (!result) return;
+      current = result.receipt;
+      const accepted = current.restartRequest.status === 'accepted';
+      say(result.message, !accepted);
+      toast(result.message, { tone: accepted ? 'ok' : 'warn' });
+    } catch (error) {
+      if (isActive()) { say(errorText(error), true); toast(errorText(error), { tone: 'alert' }); }
+    } finally {
+      running = false;
+      // The screen may have moved on to another computer meanwhile: its button is then no longer ours.
+      if (isActive() && button.onclick === offer) paint();
+    }
+  }
+  button.onclick = offer;
+  paint();
+  say(`${done}. Redémarrez ${receipt.kind === 'join' ? 'ce PC' : receipt.computer} pour terminer.`);
+  offer();
+  return true;
 }

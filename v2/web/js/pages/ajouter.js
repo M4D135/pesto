@@ -2,7 +2,8 @@
 // (session.info, diagnostics.read), jamais d'une supposition. Le bouton « Ajouter » reste désactivé tant qu'un nom
 // libre ou précréé n'a pas été vérifié par son aperçu dédié ; une lecture incomplète reste « inconnu ». Le circuit
 // d'écriture est celui du pont : préparation sans mutation, confirmation du plan affiché, exécution unique, reçu.
-// Aucune action de redémarrage ni de retrait Entra n'est demandée ici.
+// Aucun redémarrage implicite ni retrait Entra : une fois la jonction effectuée, le bouton principal devient
+// « Redémarrer maintenant » et la fenêtre « Redémarrer maintenant / Plus tard » s'ouvre (receipt-actions.js).
 import { icon } from '../icons.js';
 import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, toast, formatDateTime } from '../ui.js';
@@ -11,6 +12,7 @@ import { serviceCodeSpec } from '../service-code.js';
 import { field, createForm, pill, bindCopy } from '../kit/index.js';
 import { confirmAndExecute, refusalMarkup, receiptMarkup, receiptFeedback } from '../writeflow.js';
 import { reservationMarkup, mountReservations } from './reservation-panel.js';
+import { stageRestart } from './receipt-actions.js';
 
 const joinRequestedText = (receipt) => receipt?.status === 'uncertain'
   ? 'Jonction demandée, résultat incertain : vérifiez l’état dans Interventions avant toute nouvelle demande.'
@@ -92,6 +94,8 @@ export function render(main, ctx) {
   const receiptZone = main.querySelector('[data-zone="receipt"]');
   const addButton = main.querySelector('[data-act="add"]');
   const addHint = main.querySelector('[data-slot="add-hint"]');
+  const addLabel = addButton.innerHTML;
+  let restartStaged = false; // the main button now belongs to the restart of the join just done
   let cap = ctx.capability('join');
   let precreatedCap = ctx.capability('joinPrecreated');
   const live = ctx.session()?.mode === 'live';
@@ -147,6 +151,7 @@ export function render(main, ctx) {
       && (precreated() ? p.joinAccountMode === 'precreated' && p.existingAccount === true && p.computer === ctx.session()?.computer
         && typeof p.computerGuid === 'string' && !!p.computerGuid : p.existingAccount !== true) ? p : null;
     updateCommands();
+    if (restartStaged) return;
     if (!preview) {
       previewZone.innerHTML = '<p class="muted">Aucun nom vérifié pour le moment.</p>';
       addButton.disabled = true;
@@ -406,6 +411,9 @@ export function render(main, ctx) {
     }
     busy = true;
     addButton.disabled = true;
+    addButton.setAttribute('aria-busy', 'true');
+    const idleHint = addHint.textContent;
+    addHint.textContent = 'Vérification avant confirmation…';
     try {
       const plan = cancelledPlan ?? await ctx.call('operation.prepare', { kind: 'join', previewId });
       cancelledPlan = null;
@@ -415,6 +423,10 @@ export function render(main, ctx) {
         throw refusal('Le plan ne correspond plus au nom et au compte affichés. Préparez un nouvel aperçu.');
       const guardedCall = (op, args) => {
         if (!alive || token !== computeToken || preview?.previewId !== previewId) throw refusal('Le contexte a changé : relisez le compte avant une nouvelle demande.');
+        if (op === 'operation.execute') {
+          addButton.innerHTML = `${icon('power')}Jonction en cours…`;
+          addHint.textContent = 'Jonction en cours. Ne fermez pas Pesto.';
+        }
         return ctx.call(op, args);
       };
       const outcome = await confirmAndExecute(guardedCall, plan, {
@@ -437,6 +449,12 @@ export function render(main, ctx) {
         // would refuse a second join and that refusal would replace this receipt.
         if (outcome.receipt?.status !== 'refused') lockAfterJoin(outcome.receipt);
         setPreview(null);
+        // As in V1, the main button now offers the restart; the name just given stays in view.
+        if (stageRestart(outcome.receipt, ctx, { button: addButton, hint: addHint, isActive: () => alive })) {
+          restartStaged = true;
+          previewZone.innerHTML = `<div class="name-preview"><b class="name mono">${esc(outcome.receipt.newName)}</b>
+            <p class="muted">Nouveau nom de ce PC, actif après le redémarrage.</p></div>`;
+        }
         // Only a confirmed result is re-read: an unconfirmed one triggers no follow-up call (identity changes at restart).
         if (result.confirmed) ctx.refreshSession().then(() => {
           if (!alive) return;
@@ -447,6 +465,7 @@ export function render(main, ctx) {
       } else if (outcome.reason === 'cancelled' && token === computeToken && preview?.previewId === previewId) {
         // Preparation consumed the preview. The unsent plan can still be confirmed until it expires.
         cancelledPlan = plan;
+        addHint.textContent = idleHint;
       } else if (outcome.reason === 'collision' && outcome.error?.code === 'name.taken' && !precreated()) {
         await replaceTakenPreview(outcome.error);
       } else if (outcome.reason === 'collision') {
@@ -463,7 +482,11 @@ export function render(main, ctx) {
       else { paintReceipt(refusalMarkup(err)); setPreview(null); }
     } finally {
       busy = false;
-      if (alive) addButton.disabled = !!joinRequested || !preview || !cap.enabled;
+      if (alive && !restartStaged) {
+        addButton.innerHTML = addLabel;
+        addButton.removeAttribute('aria-busy');
+        addButton.disabled = !!joinRequested || !preview || !cap.enabled;
+      }
     }
   }
 

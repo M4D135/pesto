@@ -1086,6 +1086,25 @@ try {
     }
   }
 
+  async function checkOperationLayout(page, width) {
+    const cards = await page.locator('.one-operations > [data-zone]').evaluateAll(elements => elements.map(card => ({
+      zone: card.dataset.zone, ...card.getBoundingClientRect().toJSON(),
+    })));
+    assert.deepEqual(cards.map(card => card.zone), ['rename', 'move']);
+    const [rename, move] = cards;
+    const same = (a, b) => Math.abs(a - b) <= 1;
+    const positions = JSON.stringify(cards);
+    if (width >= 1280) {
+      assert(same(rename.width, move.width) && same(rename.top, move.top) && same(rename.bottom, move.bottom),
+        'Les deux cartes doivent avoir les mêmes largeur, haut et bas. ' + positions);
+      assert(move.left > rename.right + 1, 'Les cartes doivent être séparées horizontalement. ' + positions);
+    } else if (width === 390) {
+      assert(same(rename.left, move.left) && same(rename.right, move.right) && move.top > rename.bottom + 1,
+        'Sur fenêtre étroite les cartes occupent la même colonne et sont espacées. ' + positions);
+    }
+    return { renameHeight: rename.height, moveHeight: move.height };
+  }
+
   for (const [width, height, theme] of [[1366, 768, 'light'], [1280, 720, 'dark'], [1024, 640, 'contrast'], [390, 844, 'system']]) {
     await check(`Cartes Un poste ${width}×${height} (${theme}) : résultat, actions et données longues`, async () => {
       const page = await makePage('unposte', 'rename', 'succeeded', { ...geometryOptions, theme, viewport: { width, height } });
@@ -1110,6 +1129,22 @@ try {
           assert(await action.isEnabled());
           if (width >= 1280) await assertActionInViewport(action);
         }
+        const closed = await checkOperationLayout(page, width);
+        const nameDetails = rename.locator('.one-preview-details');
+        const nameSummary = nameDetails.getByText('Détails du nom', { exact: true });
+        await nameSummary.click();
+        assert(await nameDetails.evaluate(details => details.open));
+        assert.match(await nameDetails.locator('dd').first().innerText(), /OU=/);
+        const expanded = await checkOperationLayout(page, width);
+        if (width >= 1280) {
+          await assertActionInViewport(rename.locator('[data-act="apply"]'));
+          await assertActionInViewport(move.locator('[data-act="domove"]'));
+        } else if (width === 390) {
+          assert(expanded.renameHeight > closed.renameHeight && Math.abs(expanded.moveHeight - closed.moveHeight) <= 1,
+            'Déplier le nom agrandit uniquement la carte Renommer sur fenêtre étroite.');
+        }
+        await checkCardWidths(page);
+        await nameSummary.click();
         const identity = page.locator('[data-zone="identity"]');
         const details = identity.locator('details.one-details');
         const summary = details.locator('summary');

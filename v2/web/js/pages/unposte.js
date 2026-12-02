@@ -580,9 +580,12 @@ export function render(main, ctx) {
       <div class="one-result"><div class="one-destination" data-slot="destination"></div>
         <div data-slot="move-feedback" aria-live="polite"></div></div>
       <div class="one-action"></div>`;
-    if (!current) return;
-    const inspected = current;
     const result = moveZone.querySelector('[data-slot="move-feedback"]');
+    if (!current) {
+      result.innerHTML = '<p class="muted">La destination sera disponible après lecture du poste.</p>';
+      return;
+    }
+    const inspected = current;
     if (!inspected.name || !inspected.guid) {
       result.innerHTML = '<p class="muted" role="status">Identité incomplète. Relisez le poste.</p>';
       return;

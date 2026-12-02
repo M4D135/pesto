@@ -1,5 +1,8 @@
 /* Space around Pesto screens scales with the window, while controls retain their normal size. */
 .main > .page { padding: clamp(14px, 1.4vw, 24px) clamp(12px, 1.65vw, 28px) var(--s8); }
+:root:not([data-theme="contrast"]) .main .card:not(:hover, [data-tone], [role="alert"]) {
+  border-color: color-mix(in srgb, var(--border) 76%, var(--border-strong));
+}
 .shell .nav .nav-item .nav-label { white-space: normal; line-height: 1.2; }
 .shell .nav .nav-item { min-height: 40px; }
 .topbar { container: toolbar / inline-size; }

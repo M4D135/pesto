@@ -28,8 +28,9 @@
 .one-computer details dt { color: var(--text-muted); }
 .one-computer details dd { margin: 0; }
 
-.one-operations { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--s3); align-items: start; }
-.one-computer .one-operation { display: grid; gap: var(--s3); }
+.one-operations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.one-computer .one-operation { display: grid; align-content: start; gap: var(--s3); }
+.one-operation .card-head { padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
 .one-operation[data-zone="move"] .card-icon { --tone: var(--brand-3); }
 .one-operation .one-params, .one-operation .one-result, .one-operation .one-action { min-width: 0; }
 .one-operation .one-params:empty, .one-operation .one-result:empty, .one-operation .one-action:empty { display: none; }

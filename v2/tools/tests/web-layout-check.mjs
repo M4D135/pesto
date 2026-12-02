@@ -32,7 +32,9 @@ try{
     if(id==="unposte"){
      await pickRemote(page);const search=page.locator("form[data-form=search] [name=query]");await search.fill("P111301PAINF001");await search.press("Enter");await page.locator("[data-pick=P111301PAINF001]").click();
     }
-    const button=page.locator(`form[data-form="${form}"] > .row-actions > button[type=submit]`);
+    const host = page.locator(`form[data-form="${form}"]`);
+    const button = id === "unposte" ? host.getByRole("button", { name: "Calculer le nom libre", exact: true })
+      : host.locator(":scope > .row-actions > button[type=submit]");
     await button.waitFor({state:"visible"});
     const geometry=await button.evaluate(el=>{
      const b=el.getBoundingClientRect(),row=el.parentElement.getBoundingClientRect(),form=el.closest("form").getBoundingClientRect();
@@ -40,7 +42,17 @@ try{
      while(walker.nextNode()){if(!walker.currentNode.textContent.trim())continue;const range=document.createRange();range.selectNodeContents(walker.currentNode);for(const r of range.getClientRects())text.push({left:r.left,right:r.right,top:r.top,bottom:r.bottom});}
      return {button:{left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:b.width},rowWidth:row.width,formWidth:form.width,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth,text};
     });
-    assert(geometry.rowWidth>=geometry.formWidth-1,"Action row is squeezed into one grid column: "+JSON.stringify(geometry));
+    if (id === "unposte") {
+     assert.equal(await button.getAttribute("type"), "submit");
+     const service = await host.locator('[name="service"]').boundingBox();
+     const formBox = await host.boundingBox();
+     const submit = geometry.button;
+     assert(submit.left >= formBox.x - 1 && submit.right <= formBox.x + formBox.width + 1, "Calculer sort du formulaire");
+     assert(submit.top >= service.y + service.height - 1 || submit.left >= service.x + service.width - 1,
+       "Calculer doit suivre le champ Service sans le recouvrir");
+    } else {
+     assert(geometry.rowWidth>=geometry.formWidth-1,"Action row is squeezed into one grid column: "+JSON.stringify(geometry));
+    }
     assert(geometry.scrollWidth<=geometry.clientWidth+1,"Button content overflows: "+JSON.stringify(geometry));
     assert(geometry.text.length>0,"No visible button label");
     for(const r of geometry.text)assert(r.left>=geometry.button.left-1&&r.right<=geometry.button.right+1&&r.top>=geometry.button.top-1&&r.bottom<=geometry.button.bottom+1,"Label is clipped: "+JSON.stringify(geometry));

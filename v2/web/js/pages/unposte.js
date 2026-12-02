@@ -36,13 +36,13 @@ function identityHeading(label = 'Identité du poste', badge = '') {
 function layout() {
   return `<div class="page one-computer">
     <div class="one-intro"><header class="page-header"><div class="head-row"><span class="page-icon">${icon('monitor')}</span>
-      <div class="titles"><h1 class="gradient-text">Un poste</h1><p class="subtitle">Renommer ou déplacer un poste du domaine.</p></div></div></header>
+      <div class="titles"><h1 class="gradient-text">Un poste</h1><p class="subtitle">Renommer ou déplacer un poste.</p></div></div></header>
     <section class="card one-target" aria-label="Poste à modifier">
       <div class="one-target-bar">
         <form class="k-form" novalidate data-form="target"></form>
         <form class="k-form" novalidate data-form="search" hidden></form>
+        <div data-zone="results" aria-live="polite"></div>
       </div>
-      <div data-zone="results" aria-live="polite"></div>
     </section></div>
     <section class="card one-identity" data-zone="identity" aria-label="Identité du poste">
       ${identityHeading()}<p class="muted">Aucun poste sélectionné.</p>
@@ -50,12 +50,12 @@ function layout() {
     <div class="one-operations">
       <section class="card one-operation" data-zone="rename" aria-label="Renommer le poste">
         ${operationHeading('Renommer')}
-        <div class="one-plan"><div class="one-result" data-zone="rpreview" aria-live="polite"></div>
+        <div class="one-params" data-slot="rename-content"></div>
+        <div class="one-result" data-zone="rpreview" aria-live="polite"></div>
         <div class="one-action">
           <button class="btn primary" type="button" data-act="apply" aria-describedby="rename-hint" disabled>${icon('sync')}Appliquer le renommage</button>
           <span id="rename-hint" data-slot="rhint" class="muted small" role="status">Sélectionnez un poste.</span>
-        </div></div>
-        <div class="one-params" data-slot="rename-content"></div>
+        </div>
       </section>
       <section class="card one-operation" data-zone="move" aria-label="Déplacer le poste"></section>
     </div>
@@ -198,7 +198,7 @@ export function render(main, ctx) {
 
   const searchHost = main.querySelector('[data-form="search"]');
   searchHost.innerHTML = field({ name: 'query', label: 'Nom ou fragment', type: 'search', required: true, mono: true })
-    + '<div class="row-actions"><button class="btn" type="submit">' + icon('search') + 'Rechercher le poste</button></div>';
+    + '<div class="row-actions"><button class="btn" type="submit" aria-label="Rechercher le poste">' + icon('search') + 'Rechercher</button></div>';
   let lastQuery = '';
   const searchForm = createForm(searchHost, {
     onChange: ({ query }) => {
@@ -343,12 +343,13 @@ export function render(main, ctx) {
     host.innerHTML = [
       field({ name: 'type', label: 'Type', type: 'radio', options: TYPES, value: guessType(current), required: true, width: 'full' }),
       field({ name: 'site', label: 'Site', type: 'select', options: sites.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })), value: site?.id ?? '', placeholder: site ? undefined : 'Choisissez le site', required: true, width: 'half' }),
-      field({ name: 'service', label: 'Service', type: 'text', value: target.service ?? '', required: true, ...serviceSpec,
-        hint: 'Code libre ou suggestion AD.', width: 'half' }),
-      '<div class="row-actions"><button class="btn" type="submit">' + icon('sparkles') + 'Calculer le nom libre</button></div>',
+      field({ name: 'service', label: 'Service', type: 'text', value: target.service ?? '', required: true, ...serviceSpec, width: 'half' }),
+      '<div class="row-actions"><button class="btn" type="submit" title="Calculer le nom libre" aria-label="Calculer le nom libre">' + icon('refresh') + 'Calculer</button></div>',
     ].join('');
     const form = createForm(host, { onSubmit: (values) => { if (!busy) return computeRename(values); } });
     const serviceInput = host.querySelector('[name="service"]');
+    serviceInput.title = 'Saisir un code service ou choisir une suggestion AD.';
+    serviceInput.setAttribute('aria-description', serviceInput.title);
     const serviceList = document.createElement('datalist');
     serviceList.id = 'pesto-service-suggestions-' + selected;
     serviceInput.setAttribute('list', serviceList.id);
@@ -410,11 +411,12 @@ export function render(main, ctx) {
         rhint.textContent = blocked || (ready ? 'Le nom libre vous sera présenté avant confirmation.' : 'Choisissez le type, le site et le service pour obtenir un nom libre.');
         return;
       }
-      rpreview.innerHTML = `<div class="name-preview"><span class="one-result-caption">Nom disponible</span><b class="name mono">${esc(renamePreview.name)}</b>
-        <details class="one-preview-details"><summary>Détails du nom</summary><dl>
-          <div><dt>OU prévue</dt><dd class="mono">${ouMarkup(renamePreview.ou ?? 'Inconnue')}</dd></div>
-          <div><dt>Valide jusqu’à</dt><dd>${esc(formatDateTime(renamePreview.expiresAt) ?? 'Inconnu')}</dd></div>
-        </dl></details></div>`;
+      rpreview.innerHTML = `<div class="name-preview"><details class="one-preview-details">
+        <summary><span class="one-proposal"><span class="one-result-caption">Nom disponible</span><b class="name mono">${esc(renamePreview.name)}</b></span>
+          <span class="one-name-disclosure">${icon('chevronRight')}Détails du nom</span></summary>
+        <dl><div><dt>OU prévue</dt><dd class="mono">${ouMarkup(renamePreview.ou ?? 'Inconnue')}</dd></div>
+          <div><dt>Valide jusqu’à</dt><dd>${esc(formatDateTime(renamePreview.expiresAt) ?? 'Inconnu')}</dd></div></dl>
+        </details></div>`;
       apply.disabled = !capRename.enabled || !!blocked;
       rhint.textContent = blocked || '';
     }
@@ -598,14 +600,17 @@ export function render(main, ctx) {
     if (waitForSites(result)) return;
     const blocked = readOnlyReason(inspected);
     const others = sites.filter(site => site.ou && !sameSite(site, inspected) && !same(site.ou, inspected.ou));
-    moveZone.querySelector('.one-params').innerHTML = '<form class="k-form" novalidate data-form="move"></form>';
+    const currentSite = sourceSite(inspected);
+    moveZone.querySelector('.one-params').innerHTML = `<div class="one-current-site"><span>Site actuel</span>
+      <strong>${esc(currentSite?.code || inspected.site || 'Non renseigné')}</strong></div>
+      <form class="k-form" novalidate data-form="move"></form>`;
     moveZone.querySelector('.one-action').innerHTML = `<button class="btn primary" type="button" data-act="domove" disabled>${icon('folder')}Déplacer le poste</button>
       ${blocked ? `<span class="muted small" role="status">${esc(blocked)}</span>` : ''}`;
     const host = moveZone.querySelector('[data-form="move"]');
     host.innerHTML = field({
       name: 'site', label: 'Site de destination', type: 'select', required: true,
       options: others.map(s => ({ value: s.ou, label: `${s.name} (${s.code})` })),
-      placeholder: sourceSite(inspected) && others.length ? undefined : 'Choisissez le site de destination',
+      placeholder: currentSite && others.length ? undefined : 'Choisissez le site de destination',
     });
     const form = createForm(host);
     const moveButton = moveZone.querySelector('[data-act="domove"]');

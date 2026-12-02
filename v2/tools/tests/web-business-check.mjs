@@ -1089,15 +1089,22 @@ try {
   async function checkOperationLayout(page, width) {
     const cards = await page.locator('.one-operations > [data-zone]').evaluateAll(elements => elements.map(card => ({
       zone: card.dataset.zone, ...card.getBoundingClientRect().toJSON(),
+      button: card.querySelector('[data-act="apply"], [data-act="domove"]').getBoundingClientRect().toJSON(),
     })));
     assert.deepEqual(cards.map(card => card.zone), ['rename', 'move']);
     const [rename, move] = cards;
     const same = (a, b) => Math.abs(a - b) <= 1;
     const positions = JSON.stringify(cards);
-    if (width >= 1280) {
+    for (const card of cards) {
+      assert(card.button.width > 0 && card.button.height > 0 && same(card.button.left + card.button.width / 2, card.left + card.width / 2),
+        'Le bouton principal doit être centré dans sa carte à un pixel près. ' + positions);
+    }
+    if (width >= 1280 || (width === 1024 && same(rename.top, move.top))) {
       assert(same(rename.width, move.width) && same(rename.top, move.top) && same(rename.bottom, move.bottom),
         'Les deux cartes doivent avoir les mêmes largeur, haut et bas. ' + positions);
       assert(move.left > rename.right + 1, 'Les cartes doivent être séparées horizontalement. ' + positions);
+      assert(same(rename.button.width, move.button.width) && same(rename.button.height, move.button.height)
+        && same(rename.button.top, move.button.top), 'Les deux boutons doivent avoir les mêmes dimensions et être alignés. ' + positions);
     } else if (width === 390) {
       assert(same(rename.left, move.left) && same(rename.right, move.right) && move.top > rename.bottom + 1,
         'Sur fenêtre étroite les cartes occupent la même colonne et sont espacées. ' + positions);
@@ -1168,6 +1175,14 @@ try {
         await page.waitForFunction(expected => document.querySelector('.one-identity-list')?.textContent.includes(expected), remote);
         const proposed = rename.locator('.name-preview .name');
         await proposed.waitFor();
+        await checkOperationLayout(page, width);
+        await nameSummary.click();
+        await checkOperationLayout(page, width);
+        if (width >= 1280) {
+          await assertActionInViewport(rename.locator('[data-act="apply"]'));
+          await assertActionInViewport(move.locator('[data-act="domove"]'));
+        }
+        await nameSummary.click();
         const name = await proposed.innerText();
         assert(await rename.locator('[data-act=apply]').isEnabled());
         if (width >= 1280) await assertActionInViewport(rename.locator('[data-act=apply]'));

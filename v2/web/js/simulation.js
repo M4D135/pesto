@@ -183,7 +183,7 @@ export function createSimulation({ now = () => Date.now() } = {}) {
     }
     if (collision(newName, computer.name)) problem('name.taken', 'Le nom affiché vient d’être pris. Calculez et confirmez un nouvel aperçu.');
     const targetOU = args.kind === 'rename' ? computer.ou : read?.ou || siteOf(args.targetOU).ou;
-    const result = { planId: id('plan'), kind: args.kind, computer: computer.name, newName, targetOU,
+    const result = { planId: id('plan'), kind: args.kind, computer: computer.name, computerGuid: computer.guid, newName, targetOU,
       mode: 'simulation', expiresAt: expiry(), confirmationName: newName || computer.name,
       steps: [{ label: 'Vérifier l’identité', detail: computer.name }, { label: args.kind === 'move' ? 'Déplacer le compte' : 'Appliquer le nom confirmé', detail: newName },
         ...(args.kind === 'renameMove' || args.kind === 'join' ? [{ label: 'Vérifier le placement', detail: targetOU }] : [])],

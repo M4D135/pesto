@@ -700,6 +700,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         public required int AvailableCount { get; init; }
         /// <summary>Poste visé par un aperçu de renommage ; null pour une jonction. Lie le plan à ce poste et à lui seul.</summary>
         public string? Computer { get; init; }
+        public Guid? ComputerGuid { get; init; }
         public SharedNameReservationProof? NameReservation { get; init; }
         public PrecreatedJoinAccount? PrecreatedJoin { get; init; }
         /// <summary>Consommation unique : un aperçu ne fonde qu'un seul plan, jamais deux.</summary>
@@ -789,7 +790,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
             PreviewId = previewId,
             Name = chosen, Ou = ou, Key = key, CollectedAt = now, ExpiresAt = ExpiresWithNameLease(now.AddMinutes(PreviewMinutes), lease),
             AvailableCount = availableCount,
-            Computer = current?.Name, NameReservation = lease,
+            Computer = current?.Name, ComputerGuid = Guid.TryParse(current?.Guid, out var guid) ? guid : null, NameReservation = lease,
         };
         previews[preview.PreviewId] = preview;
         latestByKey[key] = preview;
@@ -958,6 +959,8 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
             sourceOu = found.Ou;
             if (!Guid.TryParse(computerGuid, out var observedGuid) || observedGuid == Guid.Empty)
                 throw new PestoException("identity.missing", "L’identité GUID du poste source n’est pas confirmée : aucune préparation.");
+            if (preview is not null && preview.ComputerGuid != observedGuid)
+                throw new PestoException("identity.changed", "L’identité AD du poste a changé depuis le calcul du nom. Relisez le poste et recalculez son nom avant de confirmer.");
             if (!WithinScope(sourceOu, read.RootOu))
                 throw new PestoException("source.out_of_scope", "Le poste source est hors de la racine gérée ou son OU n’est pas connue : aucune préparation.");
         }

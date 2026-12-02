@@ -239,6 +239,41 @@ internal sealed class LiveWriteTests
     }
 
     [Test]
+    public void RenamePreparationBindsTheOriginalObjectEvenWhenTheNameAndOuAreReused()
+    {
+        foreach (var action in new[] { "operation.prepare", "queue.add" })
+        {
+            var w = LiveWorld(true);
+            try
+            {
+                var (_, previewId, _) = WithPreview(w, computer: Computer);
+                var identityReads = 0;
+                w.Gateway.Find = name =>
+                {
+                    if (name != Computer) return null;
+                    identityReads++;
+                    return Observed(Computer, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+                };
+                Check.Pesto(() => Harness.Call(w.Backend, action, new { kind = "rename", computer = Computer, previewId }),
+                    "identity.changed", "A different object with the same name and OU cannot use the preview");
+                Check.Equal(1, identityReads, "The existing targeted identity read is sufficient");
+                Check.Equal(0, w.Mutation!.Requests.Count, "No mutation issued for a replacement object");
+                Check.Equal(0, Harness.Arr(Harness.Call(w.Backend, "queue.list"), "items").Count, "No row added");
+            }
+            finally { Directory.Delete(w.ConfigurationRoot, true); }
+        }
+        var original = LiveWorld(true);
+        try
+        {
+            var (_, previewId, _) = WithPreview(original, computer: Computer);
+            original.Gateway.Find = n => n == Computer ? Observed(Computer, "{" + ComputerGuid + "}") : null;
+            var plan = Harness.Call(original.Backend, "operation.prepare", new { kind = "rename", computer = Computer, previewId });
+            Check.Equal(Guid.Parse(ComputerGuid), Guid.Parse(Harness.Str(plan, "computerGuid")), "Equivalent GUID representation is accepted");
+        }
+        finally { Directory.Delete(original.ConfigurationRoot, true); }
+    }
+
+    [Test]
     public void PrepareRefusesANameTakenAfterThePreview()
     {
         var (w, previewId, name) = WithPreview(LiveWorld(false), computer: Computer);

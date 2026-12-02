@@ -695,7 +695,7 @@ internal sealed class SimulationBackend(TimeProvider clock) : IPestoBackend, IDi
     }
 
     private static JsonObject PlanNode(Plan plan) => Resp.Obj(
-        ("planId", plan.PlanId), ("kind", plan.Kind), ("computer", plan.Computer), ("newName", plan.NewName),
+        ("planId", plan.PlanId), ("kind", plan.Kind), ("computer", plan.Computer), ("computerGuid", plan.Guid), ("newName", plan.NewName),
         ("targetOU", plan.TargetOU), ("mode", plan.Mode), ("expiresAt", Iso(plan.ExpiresAt)),
         ("confirmationName", plan.ConfirmationName),
         ("parentReceiptId", plan.ParentReceiptId),

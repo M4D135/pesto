@@ -1,30 +1,42 @@
 // Actual Chromium interactions with Pesto modules, using an explicit in-memory native-channel fixture.
 // Never calls Windows/AD. No browser installation/download. Same PESTO_* environment as web-dom-check.mjs.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // « Un poste » reads this PC on arrival (fictitious NOUVEAU-PC, absent from the directory): read counts below
 // leave that first read aside. It targets this PC by default: searching another computer starts with that explicit choice.
 const pickRemote = async (page) => { const remote = page.locator('[data-form="target"] input[value="remote"]'); if (await remote.count()) await remote.check(); };
-const web = resolve(dirname(fileURLToPath(import.meta.url)), '../../web');
+const web = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), '../../web'));
 const name = process.env.PESTO_PLAYWRIGHT_MODULE || 'playwright';
 const { chromium } = await import(isAbsolute(name) ? pathToFileURL(name).href : name);
 const executablePath = process.env.PESTO_CHROMIUM_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 assert(executablePath && existsSync(executablePath), 'Un Chromium déjà installé est requis.');
-const server = createServer(async (req, res) => {
-  if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+// Fulfill Chromium's asset requests directly from the product tree. Repeated pages then need no loopback sockets.
+const origin = 'https://pesto.test';
+const mime = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+
+async function serveAsset(route) {
+  const url = new URL(route.request().url());
+  if (url.origin !== origin) {
+    errors.push('Requête extérieure au banc : ' + url.origin);
+    return route.abort('blockedbyclient');
+  }
+  if (url.pathname === '/favicon.ico') return route.fulfill({ status: 204 });
+  let body, file;
   try {
-    const path = new URL(req.url, 'http://localhost').pathname;
-    const file = resolve(web, `.${path === '/' ? '/index.html' : path}`);
-    if (!file.startsWith(web + sep)) throw Error('path');
-    const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }[extname(file)] || 'application/octet-stream' }); res.end(body);
-  } catch { res.writeHead(404); res.end(); }
-});
-await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const path = resolve(web, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
+    if (!path.startsWith(web + sep)) return route.fulfill({ status: 404 });
+    file = await realpath(path);
+    if (!file.startsWith(web + sep)) return route.fulfill({ status: 404 });
+    body = await readFile(file);
+  } catch {
+    return route.fulfill({ status: 404 });
+  }
+  return route.fulfill({ body, contentType: mime[extname(file)] || 'application/octet-stream' });
+}
+
 let browser, checks = 0, failures = 0;
 const errors = [];
 const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
@@ -36,6 +48,7 @@ try {
     page.setDefaultTimeout(5000);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.route('**/*', serveAsset);
     await page.addInitScript(({ kind, status, options }) => {
       localStorage.setItem('pesto.prefs.v1', JSON.stringify({ theme: 'light', motion: 'reduced' }));
       window.fixture = { kind, status, sessionComputer: options.sessionComputer ?? null, localJoined: 'localJoined' in options ? options.localJoined : 'unset', reserveInAd: false, holdPreview: false, holdInspect: false, holdPrepare: false,
@@ -95,7 +108,10 @@ try {
               Object.assign(data, control.inspectionPatch);
             }
             if (request.op === 'names.preview' && control.previewError) throw Object.assign(new Error(control.previewError), { code: 'names.unavailable' });
-            if (request.op === 'operation.prepare') data.mode = 'live';
+            if (request.op === 'operation.prepare') {
+              data.mode = 'live';
+              if (control.replacementGuid) data.computerGuid = control.replacementGuid;
+            }
             if (request.op === 'queue.prepare') data.items = data.items.map(plan => ({ ...plan, mode: 'live' }));
             if (request.op === 'names.preview' && control.holdPreview) await new Promise((done) => { control.releases.preview = done; });
             if (request.op === 'computer.inspect' && control.holdInspect) await new Promise((done) => { control.releases[request.args.computer] = done; });
@@ -122,7 +138,7 @@ try {
         },
       };
     }, { kind, status, options });
-    await page.goto(`http://127.0.0.1:${server.address().port}/#/${route}`);
+    await page.goto(`${origin}/#/${route}`);
     if (options.holdSites) {
       await page.locator('[data-form="target"] input[value="remote"]').waitFor({ state: 'attached' });
       await pickRemote(page); await page.locator('[data-form="search"] [name="query"]').waitFor();
@@ -644,6 +660,19 @@ try {
     } finally { await page.close(); }
   });
 
+  for (const action of ['apply', 'domove']) await check(`Un poste : le plan ${action} refuse un objet AD recréé sous le nom affiché`, async () => {
+    const page = await makePage('unposte', 'rename', 'succeeded', { replacementGuid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' });
+    try {
+      await selectComputer(page);
+      await page.locator(`[data-act="${action}"]`).click();
+      await page.locator('[data-retry-inspect]').waitFor();
+      assert.equal(await page.locator('.k-dlg').count(), 0);
+      assert.equal(await page.locator('[data-act="apply"]').isEnabled(), false);
+      const writes = await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.execute'));
+      assert.equal(writes.length, 0);
+    } finally { await page.close(); }
+  });
+
   await check('Renommer reste visible pendant la lecture et devient utilisable sans attendre les suggestions', async () => {
     const local = 'P111301PAINF001';
     const page = await makePage('unposte', 'rename', 'succeeded', { sessionComputer: local, localJoined: true, holdInspect: true, holdServices: true, holdPreview: true });
@@ -1018,6 +1047,6 @@ try {
     } finally { await page.close(); }
   });
   await check('Aucune erreur JavaScript/console', async () => assert.deepEqual(errors, []));
-} finally { await browser?.close(); await new Promise((done) => server.close(done)); }
+} finally { await browser?.close(); }
 console.log(`\n${checks - failures}/${checks} contrôles métier navigateur réussis (fixtures explicites, sans Windows/AD).`);
 process.exitCode = failures ? 1 : 0;

@@ -467,6 +467,10 @@ export function render(main, ctx) {
       try {
         const plan = await ctx.call('operation.prepare', { kind, computer: target.name, previewId });
         if (!alive || selected !== selectionToken || token !== renameToken || renamePreview?.previewId !== previewId) return;
+        if (!planMatchesInspection(plan, target)) {
+          requireFreshInspection('L’identité AD du poste a changé depuis sa sélection. Relisez le poste avant de confirmer.', target.name);
+          return;
+        }
         preparing.remove();
         const guardedCall = (op, args) => {
           if (!alive || selected !== selectionToken || current !== target || token !== renameToken || renamePreview?.previewId !== previewId)
@@ -509,7 +513,8 @@ export function render(main, ctx) {
         }
       } catch (err) {
         if (!isActive() || selected !== selectionToken || token !== renameToken || current !== target) return;
-        if (err?.code === 'name.taken') await replaceTakenPreview(values, oldName);
+        if (err?.code === 'identity.changed') requireFreshInspection(errorText(err), target.name);
+        else if (err?.code === 'name.taken') await replaceTakenPreview(values, oldName);
         else { rpreview.innerHTML = refusalMarkup(err); renamePreview = null; apply.disabled = true; }
       } finally {
         preparing.remove();
@@ -533,12 +538,24 @@ export function render(main, ctx) {
     return '';
   }
 
-  function requireFreshInspection(message) {
+  function planMatchesInspection(plan, target) {
+    // The operator selected this AD object. A replacement can retain its computer name.
+    const guidKey = value => String(value ?? '').replace(/^[{(]|[})]$/g, '').replaceAll('-', '').toLowerCase();
+    const inspected = guidKey(target.guid);
+    return /^[0-9a-f]{32}$/.test(inspected) && inspected === guidKey(plan?.computerGuid) && same(plan?.computer, target.name);
+  }
+
+  function requireFreshInspection(message, computerToRead) {
     current = null; renamePreview = null; renameToken++;
     resetRenameAction(message);
     staleResults();
     identity.innerHTML = `<div class="card-head"><h3>État à vérifier</h3></div><p class="muted" role="status">${esc(message)}</p>`;
     renameZone.innerHTML = '<div class="card-head"><h3>Renommer</h3></div><p class="muted">Relisez le poste avant toute nouvelle demande.</p>';
+    if (computerToRead) {
+      renameZone.insertAdjacentHTML('beforeend', `<button class="btn" type="button" data-retry-inspect>${icon('refresh')}Relire ${esc(computerToRead)}</button>`);
+      renameZone.querySelector('[data-retry-inspect]').addEventListener('click', () => select(computerToRead));
+    }
+    paintMove();
   }
 
   // ---------- move (V1 GoMoveOnly: no prior rename required) ----------
@@ -594,6 +611,10 @@ export function render(main, ctx) {
       try {
         const plan = await ctx.call('operation.prepare', { kind: 'move', computer: target.name, targetOU: destination });
         if (!alive || current !== target || form.values().site !== destination) return;
+        if (!planMatchesInspection(plan, target)) {
+          requireFreshInspection('L’identité AD du poste a changé depuis sa sélection. Relisez le poste avant de confirmer.', target.name);
+          return;
+        }
         preparing.remove();
         const guardedCall = (op, args) => {
           if (!alive || current !== target || form.values().site !== destination)
@@ -612,7 +633,7 @@ export function render(main, ctx) {
           const result = receiptFeedback(outcome.receipt);
           toast(result.text, { tone: result.tone });
           if (result.confirmed) { busy = false; select(target.name, false); }
-          else { requireFreshInspection(result.text); paintMove(); }
+          else requireFreshInspection(result.text);
         } else if (outcome.reason !== 'cancelled') {
           moveZone.insertAdjacentHTML('beforeend',
             `<div data-refusal>${refusalMarkup(outcome.error, { collision: outcome.reason === 'collision' })}</div>`);

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Pesto.Bridge;
 using Pesto.Core;
 
 namespace Pesto.Engine.Tests;
@@ -22,6 +24,38 @@ internal sealed class JoinEligibilityTests
         public JsonNode Preview(string site = Preprod, string service = "765") => Harness.Call(Backend, "names.preview", new { purpose = "join", type = "P", site, service });
         public JsonNode Plan(JsonNode preview) => Harness.Call(Backend, "operation.prepare", new { kind = "join", previewId = Harness.Str(preview, "previewId") });
         public void Dispose() => System.IO.Directory.Delete(Root, true);
+    }
+
+    [Test]
+    public async Task JoinScreenCanSelectSiteAndServiceAndPrepareItsDisplayedNameThroughTheBridge()
+    {
+        foreach (var production in new[] { false, true })
+        {
+            using var w = new World(production);
+            const string paris = "OU=Paris-Nord," + Container;
+            w.Directory.FindOu = dn => dn == paris ? new(dn, w.Directory.OuGuid, "Paris-Nord")
+                : dn == Preprod ? new(dn, w.Directory.OuGuid, "Staging") : null;
+            var bridge = new BridgeDispatcher(w.Backend);
+            async Task<JsonNode> Call(string op, object args)
+            {
+                var message = JsonSerializer.Serialize(new { id = "join-screen", op, args });
+                var response = JsonNode.Parse(await bridge.DispatchAsync(message))!;
+                Check.Equal("result", Harness.Str(response, "kind"), op + " " + response["error"]);
+                return response["data"]!;
+            }
+
+            var sites = await Call("directory.sites", new { purpose = "join" });
+            Check.Equal(!production, Harness.Bool(sites, "locked"), "Selection follows configuration");
+            var selected = Harness.Arr(sites, "items").Single(item => Harness.Str(item!, "code") == (production ? "PA" : "PR"));
+            var site = Harness.Str(selected!, "selector");
+            var services = await Call("directory.services", new { site, purpose = "join" });
+            var service = Harness.Str(Harness.Arr(services, "items").Single()!, "code");
+            var preview = await Call("names.preview", new { purpose = "join", type = "P", site, service });
+            var plan = await Call("operation.prepare", new { kind = "join", previewId = Harness.Str(preview, "previewId") });
+            Check.Equal(Harness.Str(preview, "name"), Harness.Str(plan, "newName"), "Plan uses displayed name");
+            Check.Equal(site, Harness.Str(plan, "targetOU"), "Plan uses selected OU");
+            Check.Equal(0, w.Mutation.Requests.Count, "Preparing does not execute the plan");
+        }
     }
 
     [Test]

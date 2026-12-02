@@ -195,7 +195,7 @@ Le banc `Invoke-NativeUpdateUiQualification.ps1` réussit en PROD et DEV sur `2a
 
 Les preuves finales [PROD](evidence/20261028/windows-2adf60e/native-update-ui-PROD.json) et [DEV](evidence/20261028/windows-2adf60e/native-update-ui-DEV.json) portent `nativeUpdateInstallFromUiQualified=true` et `nativeServiceRollbackQualified=true`. `nativeRollbackFromUiQualified` reste `false`. Le reçu de relais du parent, écrit avant la fin, n’accorde pas lui-même le verdict final d’installation. Ces profils isolés ne qualifient ni UAC réelle, ni profil ordinaire, ni UNC/AD réels.
 
-Depuis 2.0.15, ce banc ajoute l’étape fermée `ShowUpdates` (section **Mises à jour** des Paramètres) avant le choix du ZIP, et son attente d’inactivité accepte `#/parametres?section=<section>`. L’adresse de l’installation isolée reste exigée nue (`#/parametres`). En CI, ce banc est exécuté par le programme de la base A (`962f3ba`), avec son interface et ses propres scripts compilés : la nouvelle étape n’y est pas exécutée tant que la base ne change pas. Elle n’a donc encore tourné nulle part sous Windows. Le validateur `Pesto.UpdateQualification` (`UiSuite.cs`) accepte les `uiSteps` avec ou sans `ShowUpdates` en tête : la preuve de la base actuelle reste valide, et celle d’une base 2.0.15 ou ultérieure ne sera pas refusée pour cette seule étape.
+Pour la 2.1, le banc Windows exerce la mise à jour par l’interface depuis la version 2.0.16 (`008975b`). Il ouvre la section des mises à jour avec `ShowUpdates` avant de sélectionner le paquet.
 
 ### UAC et qualifications complémentaires
 
@@ -290,7 +290,7 @@ et exige un jeton déjà administrateur ; une demande UAC bloquée n’est pas a
 comme un succès.
 
 La baseline **A** est reconstruite à chaque CI depuis le commit épinglé
-`962f3ba0826730077b2ccd918e0f8415870646bb` (2.0.10, pack LIGHT, canal PROD seulement), avec le SDK de la campagne.
+`008975b81234e0fe694afc996830a5bd2f275aea` (2.0.16, pack LIGHT, canal PROD), avec le SDK de la campagne.
 Le dépôt recréé le 9 novembre 2026 n’a plus `ef759f6a`, la baseline précédente ; avant la 2.0.10, c’était `de527313`, en PROD fixe. Son propre
 script de packaging fournit son interface et ses fichiers sources. **B** est la compilation du nouveau
 commit testé. Le banc exige des commits et SHA-256 de `Pesto.exe` distincts ; leurs valeurs effectivement

@@ -39,8 +39,11 @@ public sealed partial class PowerShellMutationGateway : IMutationRestart, IRecei
         }
     }
 
-    private void RequireNativeRestartSession() => ReceiptRestartAdmission.RequireSession(
-        Environment.GetEnvironmentVariable("PESTO_READONLY_SESSION") == "1", unavailableReason is null, unavailableReason);
+    private void RequireNativeRestartSession()
+    {
+        var reason = UnavailableReason;
+        ReceiptRestartAdmission.RequireSession(Environment.GetEnvironmentVariable("PESTO_READONLY_SESSION") == "1", reason is null, reason);
+    }
 
     void IReceiptRestartEnvironment.RequireAdmission(RestartReceiptSnapshot source, string configurationSha256) =>
         RequireNativeRestartAdmission(source, configurationSha256);

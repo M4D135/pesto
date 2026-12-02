@@ -146,6 +146,56 @@ internal sealed class LiveReadTests
     private static (IPestoBackend Backend, FakeGateway Gateway) LiveWith(Pesto.Engine.IDirectoryGateway gateway)
         => (Harness.Live(LiveTestConfig.Write(LiveTestConfig.Valid), gateway), (FakeGateway)gateway);
 
+    [Test]
+    public void JoinCatalogReturnsTheConfiguredServiceAndPreproductionPreviewObservesItsOuOnce()
+    {
+        var root = LiveTestConfig.Write(LiveTestConfig.NoRandom);
+        const string staging = "OU=Staging,OU=Postes,DC=example,DC=local";
+        var ouReads = 0;
+        var exists = true;
+        var gateway = new FakeGateway { FindOu = dn => {
+            ouReads++;
+            return exists && dn == staging ? new(dn, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "Staging") : null;
+        } };
+        try
+        {
+            var backend = Harness.Live(root, gateway);
+            var sites = Harness.Call(backend, "directory.sites", new { purpose = "join" });
+            Check.Equal("765", Harness.Str(Harness.Arr(sites, "items")[0]!, "defaultService"), "Configured preproduction service");
+            Check.Equal(1, ouReads, "The catalogue confirms the selected OU");
+            var args = new { type = "P", site = staging, service = "765", purpose = "join" };
+            var preview = Harness.Call(backend, "names.preview", args);
+            Check.Equal("P111301PR765001", Harness.Str(preview, "name"), "Current preproduction series");
+            Check.Equal(2, ouReads, "One OU read in the inventory operation, with no preceding probe");
+            Check.Equal(1, gateway.SeriesReads.Count, "Exactly one lookup of the naming series");
+            exists = false;
+            Check.Pesto(() => Harness.Call(backend, "names.preview", args), "site.invalid", "Removed OU must stop the next preview");
+            Check.Equal(1, gateway.SeriesReads.Count, "No series read after failed OU observation");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public void ProductionJoinDefaultUsesTheFirstConfiguredServiceWithoutReadingComputerNames()
+    {
+        var raw = JsonNode.Parse(LiveTestConfig.Production)!.AsObject();
+        raw["NameCatalogue"]!.AsArray().Add(new JsonObject { ["Site"] = "PA", ["Service"] = "ADM" });
+        var root = LiveTestConfig.Write(raw.ToJsonString());
+        var gateway = new FakeGateway { FailOn = "names", ChildOus = { [Container] = ["Paris-Nord", "Lyon-Sud"] } };
+        try
+        {
+            var backend = Harness.Live(root, gateway);
+            var sites = Harness.Arr(Harness.Call(backend, "directory.sites", new { purpose = "join" }), "items");
+            var paris = sites.Single(item => Harness.Str(item!, "code") == "PA")!;
+            var lyon = sites.Single(item => Harness.Str(item!, "code") == "LY")!;
+            Check.Equal("ADM", Harness.Str(paris, "defaultService"), "First configured code in ordinal order");
+            Check.True(lyon.AsObject().ContainsKey("defaultService") && lyon["defaultService"] is null, "Unknown default stays unknown");
+            var other = Harness.Arr(Harness.Call(backend, "directory.sites"), "items");
+            Check.True(other.All(item => !item!.AsObject().ContainsKey("defaultService")), "Only join uses defaults");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     // ---- configuration V1 -------------------------------------------------------------
 
     [Test]

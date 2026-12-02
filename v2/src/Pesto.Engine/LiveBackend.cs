@@ -120,41 +120,54 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
 
     private int MaximumBatch(V1Config read) => Math.Min(read.MaxBatch, Policy(read).ManagedMaxBatch ?? read.MaxBatch);
 
-    private bool WritesAvailable => mutation is not null && gateway is not null && ConfigOrNull() is not null
-        && (mutation is not IMutationAvailability availability || availability.IsAvailable)
-        && Policy(ConfigOrNull()!).BlockReason("queue") is null
-        && CoordinationProviderRefusal(Policy(ConfigOrNull()!)) is null;
+    private bool WritesAvailable => WriteBlockReason is null;
 
-    private string? WriteBlockReason => mutation is null ? WriteUnavailable
-        : gateway is null ? "Adaptateur annuaire absent : aucune écriture sans relecture."
-        : ConfigOrNull() is null ? "Configuration V1 absente ou invalide : aucune écriture."
-        : mutation is IMutationAvailability { IsAvailable: false } availability
-            ? availability.UnavailableReason ?? "Adaptateur de mutation indisponible sur ce poste."
-            : Policy(ConfigOrNull()!).BlockReason("queue") ?? CoordinationProviderRefusal(Policy(ConfigOrNull()!));
+    private string? WriteBlockReason => GetWriteBlockReason(ConfigOrNull());
 
-    private string? CapabilityBlockReason(string action, bool? localJoined) =>
-        (action is "join" or "joinPrecreated") && WriteBlockReason is null && JoinMembershipBlockReason(localJoined) is { } membershipReason ? membershipReason
-        : action == "acknowledge" ? AcknowledgementCapabilityBlockReason()
-        : action == "attributes" ? AttributesCapabilityBlockReason()
-        : action == "joinPrecreated" ? PrecreatedJoinCapabilityBlockReason() : WriteBlockReason
-        ?? (ConfigOrNull() is { } read ? Policy(read).BlockReason(action) : null)
-        ?? (action == "join" && ConfigOrNull()?.OperationPolicy.ReserveNamesInAd == true && mutation is not IMutationJoinReservation
-            ? "POLICY.ReserveNamesInAD : adaptateur de réservation AD absent, aucune jonction préparée sans ce parcours." : null);
+    private string? GetWriteBlockReason(V1Config? read, V1OperationPolicy? observed = null)
+    {
+        if (mutation is null) return WriteUnavailable;
+        if (gateway is null) return "Adaptateur annuaire absent : aucune écriture sans relecture.";
+        if (read is null) return "Configuration V1 absente ou invalide : aucune écriture.";
+        if (mutation is IMutationAvailability { IsAvailable: false } availability)
+            return availability.UnavailableReason ?? "Adaptateur de mutation indisponible sur ce poste.";
+        var policy = observed ?? Policy(read);
+        return policy.BlockReason("queue") ?? CoordinationProviderRefusal(policy);
+    }
 
     private JsonObject SessionInfo()
     {
         var joined = LocalJoined;
+        var read = ConfigOrNull();
+        var policy = read is null ? null : Policy(read);
+        var writeBlock = GetWriteBlockReason(read, policy);
+        // All buttons in this response describe the same policy observation. Operations read it again.
+        string? Reason(string action) => action switch
+        {
+            "acknowledge" => AcknowledgementCapabilityBlockReason(),
+            "attributes" => AttributesCapabilityBlockReason(policy),
+            "join" or "joinPrecreated" when writeBlock is null && JoinMembershipBlockReason(joined) is { } reason => reason,
+            "joinPrecreated" => writeBlock ?? PrecreatedJoinPolicyReason(policy),
+            _ => writeBlock ?? policy?.BlockReason(action)
+                ?? (action == "join" && policy?.ReserveNamesInAd == true && mutation is not IMutationJoinReservation
+                    ? "POLICY.ReserveNamesInAD : adaptateur de réservation AD absent, aucune jonction préparée sans ce parcours." : null)
+        };
         return Resp.Obj(
             ("version", EngineVersion.Current),
             ("mode", "live"),
-            ("domain", ConfigOrNull()?.Domain),
+            ("domain", read?.Domain),
             ("dc", DcOrNull()),
             ("account", DirectoryAccount()),
             ("computer", Environment.MachineName),
             ("localJoined", joined),
-            ("readOnly", !WritesAvailable),
-            ("capabilities", Resp.Arr<string>(["join", "joinPrecreated", "rename", "move", "renameMove", "queue", "acknowledge", "attributes"],
-                id => Resp.Obj(("id", id), ("enabled", CapabilityBlockReason(id, joined) is null), ("reason", CapabilityBlockReason(id, joined))))));
+            ("readOnly", writeBlock is not null),
+            ("retryWriteAvailability", writeBlock is not null && gateway is not null && read is not null
+                && mutation is IMutationAvailability { CanRetryAvailability: true, IsAvailable: false }),
+            ("capabilities", Resp.Arr<string>(["join", "joinPrecreated", "rename", "move", "renameMove", "queue", "acknowledge", "attributes"], id =>
+            {
+                var reason = Reason(id);
+                return Resp.Obj(("id", id), ("enabled", reason is null), ("reason", reason));
+            })));
     }
 
     /// <summary>
@@ -479,10 +492,18 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
     {
         var read = RequireConfig();
         var adapter = RequireGateway();
-        var locked = ForJoin(args) && !read.Production;
-        var sites = locked ? [PreprodDestination(read, adapter)] : ResolveSites(read, adapter);
+        var forJoin = ForJoin(args);
+        var locked = forJoin && !read.Production;
+        var sites = locked ? [PreprodDestination(read)] : ResolveSites(read, adapter);
+        if (locked) _ = ResolveTargetGuid(read, adapter, sites[0].Ou);
+        var defaults = forJoin && !locked ? read.NameCatalogue.GroupBy(pair => pair.Site, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Select(pair => pair.Service).Min(StringComparer.Ordinal), StringComparer.OrdinalIgnoreCase) : null;
         return Resp.Obj(("locked", locked), ("serviceWidth", read.Convention.ServiceWidth), ("items", Resp.Arr(sites, s =>
-            Resp.Obj(("id", s.Id), ("name", s.Name), ("code", s.Code), ("ou", s.Ou), ("selector", s.Ou)))));
+        {
+            var item = Resp.Obj(("id", s.Id), ("name", s.Name), ("code", s.Code), ("ou", s.Ou), ("selector", s.Ou));
+            if (forJoin) item["defaultService"] = locked ? read.PreprodSite : defaults?.GetValueOrDefault(s.Code);
+            return item;
+        })));
     }
 
     private JsonObject DirectoryServices(JsonElement args)
@@ -493,7 +514,10 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         var forJoin = ForJoin(args);
         var (resolved, selection) = forJoin ? JoinSiteForInventory(read, adapter, wanted) : SiteForInventory(read, adapter, wanted);
         if (forJoin && !read.Production)
+        {
+            _ = ResolveTargetGuid(read, adapter, resolved.Ou);
             return Resp.Obj(("locked", true), ("items", new JsonArray(Resp.Obj(("code", read.PreprodSite), ("name", read.PreprodSite)))));
+        }
 
         var convention = GetConvention(read);
         var patterns = convention.Types.Select(type => convention.SitePattern(type.ToString(), resolved.Code)).ToArray();
@@ -534,7 +558,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         var name = Arguments.Text(args, "computer", true);
         if (!Regex.IsMatch(name, @"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$"))
             throw new PestoException("invalid_arguments", "Nom d’ordinateur invalide (1 à 15 caractères alphanumériques ou tirets, sans tiret en tête ni en fin).");
-        var found = adapter.FindComputer(read.Domain, DcOrNull(), name)
+        var found = adapter.InspectComputer(read.Domain, DcOrNull(), name)
             ?? throw new PestoException("computer.missing", "Ce poste n’a pas été trouvé dans l’annuaire du domaine configuré.");
         var convention = GetConvention(read);
         bool? inManagedScope = Split(found.Ou) is null || Split(read.RootOu) is null ? null : WithinScope(found.Ou, read.RootOu);
@@ -714,7 +738,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         {
             if (!Regex.IsMatch(computerName, @"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$"))
                 throw new PestoException("invalid_arguments", "Nom d’ordinateur invalide (1 à 15 caractères alphanumériques ou tirets, sans tiret en tête ni en fin).");
-            current = adapter.FindComputer(read.Domain, dc, computerName)
+            current = adapter.InspectComputer(read.Domain, dc, computerName)
                 ?? throw new PestoException("computer.missing", "Ce poste n’a pas été trouvé dans l’annuaire du domaine configuré.");
         }
         policy.AssertExclusions(current?.Name, null, current?.Ou, null);
@@ -1558,7 +1582,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         MutationSessionGuard.RequireWritableSession();
         Arguments.Only(args, "id");
         var id = Arguments.Text(args, "id", true, 128);
-        if (CapabilityBlockReason("move", null) is { } unavailable)
+        if (WriteBlockReason is { } unavailable)
             throw new PestoException("write.unavailable", unavailable);
         if (mutation is not IMutationMoveContinuation continuation)
             throw new PestoException("receipt.prepareMove_unavailable", "L’adaptateur ne permet pas de préparer le déplacement restant de ce reçu.");

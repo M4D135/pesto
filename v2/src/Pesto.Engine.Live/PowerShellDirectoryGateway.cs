@@ -23,7 +23,6 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
     private static readonly string PowerShellPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
-    private readonly string? unavailableReason;
     private readonly IWindowsCredentialSource? credentials;
     private readonly string? v1InstallationPath;
     private readonly InteractiveReadSession? interactive;
@@ -43,7 +42,6 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
     {
         this.credentials = credentials;
         this.v1InstallationPath = V1ConfigDirectory.Resolve(v1InstallationPath);
-        unavailableReason = Probe();
         if (reuse) interactive = new InteractiveReadSession(Script, TimeSpan.FromSeconds(TimeoutSeconds));
     }
 
@@ -51,8 +49,6 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
     {
         if (Interlocked.Exchange(ref disposed, 1) == 0) interactive?.Dispose();
     }
-
-    private static string? Probe() => WindowsPowerShellProbe.UnavailableReason;
 
     // ---- IDirectoryGateway ----------------------------------------------------------
 
@@ -76,10 +72,14 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
         return new DirectorySearchResult(items, complete);
     }
 
-    public DirectoryComputer? FindComputer(string domain, string? dc, string name)
+    public DirectoryComputer? FindComputer(string domain, string? dc, string name) => ReadComputer(domain, dc, name, display: false);
+
+    public DirectoryComputer? InspectComputer(string domain, string? dc, string name) => ReadComputer(domain, dc, name, display: true);
+
+    private DirectoryComputer? ReadComputer(string domain, string? dc, string name, bool display)
     {
         Require(domain.Length is > 0 and <= 253, "Domaine invalide pour l’inspection.");
-        var result = Run("find", Payload(domain, dc, ("Name", name)));
+        var result = Run(display ? "inspect" : "find", Payload(domain, dc, ("Name", name)));
         if (result.TryGetProperty("ambiguous", out var ambiguous) && ambiguous.ValueKind == JsonValueKind.True)
             throw new PestoException("directory.ambiguous", "Nom AD ambigu (CN / sAMAccountName) : aucune sélection arbitraire n’est faite. Précisez la cible auprès de l’administrateur.");
         if (!result.TryGetProperty("computer", out var computer) || computer.ValueKind is not (JsonValueKind.Null or JsonValueKind.Object))
@@ -210,7 +210,7 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
     private JsonElement Run(string op, Dictionary<string, object?> payload)
     {
         if (Volatile.Read(ref disposed) != 0) throw new PestoException("directory.unavailable", "Le lecteur annuaire de cette session est fermé.");
-        if (unavailableReason is not null) throw new PestoException("directory.unavailable", unavailableReason);
+        if (WindowsPowerShellProbe.UnavailableReason is { } reason) throw new PestoException("directory.unavailable", reason);
         var verification = DirectoryReadEvents.Log.Measure(op, "module.verify");
         string? modulePath;
         using (verification) modulePath = TrustedActiveDirectoryModule.Resolve(v1InstallationPath);
@@ -238,8 +238,8 @@ public sealed partial class PowerShellDirectoryGateway : IDirectoryGateway, IDir
         using var timing = DirectoryReadEvents.Log.Measure(op, "worker.roundTrip");
         try
         {
-            // Exact computer/OU identity and exclusion guards keep a dedicated worker, even on the GUI gateway.
-            if (interactive is not null && (op is "dc" or "sites" or "siteServices" or "automationNames" or "search" or "names" or "ous"))
+            // Mutation identity and exclusion guards keep a dedicated worker. Display reads reuse the interactive process.
+            if (interactive is not null && (op is "inspect" or "dc" or "sites" or "siteServices" or "automationNames" or "search" or "names" or "ous"))
                 return ParseReply(interactive.Execute(requestJson, modulePath), op);
             var start = PowerShellFixedWorker.StartInfo(Script);
             start.FileName = PowerShellPath;
@@ -431,7 +431,7 @@ try{
       $items=@($rows|Select-Object -First ([int]$j.Limit)|ForEach-Object{ Get-ComputerNode $_ })
       $result=[pscustomobject]@{ items=$items; complete=$complete }
     }
-    'find'{
+    {$_ -in @('find','inspect')}{
       $n=[string]$j.Name
       if($n -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$'){ throw ('Nom d''ordinateur invalide : '+$n) }
       $ldap='(|(name='+$n+')(sAMAccountName='+$n+'$)(dNSHostName='+$n+'.*))'

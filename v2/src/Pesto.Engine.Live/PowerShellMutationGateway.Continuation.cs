@@ -25,7 +25,7 @@ public sealed partial class PowerShellMutationGateway
         MutationSessionGuard.RequireWritableSession();
         if (!IsOpaqueId(parentReceiptId) || !IsOpaqueId(planId)) throw ContinuationRefused("Identité de reçu ou de plan invalide.");
         continuationGrants.Invalidate(parentReceiptId);
-        if (unavailableReason is not null) throw ContinuationRefused(unavailableReason);
+        if (UnavailableReason is { } runtimeFailure) throw ContinuationRefused(runtimeFailure);
         using var mutex = new Mutex(false, PostMutationMutexName);
         var owned = false;
         try

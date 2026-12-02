@@ -42,6 +42,16 @@ internal sealed class NameSeriesAvailabilityTests
     }
 
     [Test]
+    public void LiteralExclusionsUseTheSameSlotForBothCaseVariantsAndObservedNames()
+    {
+        string[] excluded = ["p000001-X", "P000001-X", "P000002-X", "T000003-X", "P00004-X", "P000000-X"];
+        var result = NameSeriesAvailability.Select("P*-X", 6, 999999, ["P000001-X"], excluded, 0, null);
+        Check.Equal(("P000003-X", 999997), result, "The first hole and exact count include only matching literals");
+        var mixed = NameSeriesAvailability.Select("P*-X", 3, 999, [], ["p001-X", "p00?-X", "p010-X"], 0, null);
+        Check.Equal(("P011-X", 989), mixed, "Overlapping literal and wildcard exclusions count a slot once");
+    }
+
+    [Test]
     public void ExplicitWildcardExclusionsContinueToProtectBothCountsAndAlternatives()
     {
         string[] occupied = ["P004-X", "p010-x"];

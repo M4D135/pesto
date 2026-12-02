@@ -33,6 +33,7 @@ public sealed partial class PowerShellMutationGateway : IMutationReceiptAcknowle
 
     private T WithAcknowledgementMutex<T>(Func<T> operation)
     {
+        var unavailableReason = UnavailableReason;
         ReceiptAcknowledgementAdmission.RequireSession(Environment.GetEnvironmentVariable("PESTO_READONLY_SESSION") == "1",
             unavailableReason is null, unavailableReason);
         if (!OperatingSystem.IsWindows()) throw new PestoException("receipt.acknowledgement_unavailable", "L’acquittement natif exige Windows.");

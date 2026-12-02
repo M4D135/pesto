@@ -70,6 +70,9 @@ public interface IDirectoryGateway
     /// <summary>Poste par nom exact ; <c>null</c> = absence confirmée. Une ambiguïté est une panne refusée, jamais tranchée.</summary>
     DirectoryComputer? FindComputer(string domain, string? dc, string name);
 
+    /// <summary>Fresh identity read for the screen and its naming preview. Mutation paths always use FindComputer.</summary>
+    DirectoryComputer? InspectComputer(string domain, string? dc, string name) => FindComputer(domain, dc, name);
+
     /// <summary>Noms des OU enfants directs (résolution des sites, port d'Extract-Site v1).</summary>
     IReadOnlyList<string> ListChildOuNames(string domain, string? dc, string parentOu);
 

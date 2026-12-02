@@ -30,7 +30,7 @@ internal static class InteractiveReadTransportValidation
             JsonElement Read(string op, object? credential = null, string pattern = "P111301PR765*")
             {
                 var input = JsonSerializer.Serialize(new { Op = op, Server = Dc, Domain, ModulePath = module, Credential = credential,
-                    Pattern = pattern, Patterns = new[] { "P111301PR*" }, OrganismPatterns = new[] { "P111301*" },
+                    Name = "P111301PR765002", Pattern = pattern, Patterns = new[] { "P111301PR*" }, OrganismPatterns = new[] { "P111301*" },
                     Explicit = new[] { Ou }, Parents = Array.Empty<string>(), Ou, Max = 100,
                     SelectedSite = op is "siteServices" or "automationNames" ? new SelectedSiteOu(Ou, "Site") : null,
                     Literal = "'; [Environment]::Exit(77); $(throw 'JSON is not code')" });
@@ -54,6 +54,10 @@ internal static class InteractiveReadTransportValidation
             var nominalCalls = File.ReadAllLines(Path.Combine(root, "trace.jsonl")).Select(row => JsonSerializer.Deserialize<JsonElement>(row)).ToArray();
             Check.True(nominalCalls.Length == 6 && nominalCalls.All(row => row.GetProperty("pid").GetInt32() == pid
                 && row.GetProperty("moduleLoads").GetInt32() == 1), "Sites, service et série avec validation des OU : même processus et un seul import");
+            var inspected = Read("inspect").GetProperty("computer");
+            Check.Equal("P111301PR765002", inspected.GetProperty("name").GetString(), "Fresh exact identity on the warm host");
+            Check.Equal(Ou, inspected.GetProperty("ou").GetString(), "Parent OU of the observed computer");
+            Check.Equal(pid, Trace().GetProperty("pid").GetInt32(), "Display inspection reuses the already initialized host");
             using (var listener = new TimingListener())
             {
                 listener.EnableEvents(DirectoryReadEvents.Log, EventLevel.Informational);
@@ -200,7 +204,7 @@ function Get-ADComputer {
   }
   $name=[IO.File]::ReadAllText(([IO.Path]::Combine($PSScriptRoot,'name.txt')))
   if($LDAPFilter -match 'name=(P111301PR76[1-4])\*'){$name=$Matches[1]+'001'}
-  [pscustomobject]@{Name=$name;SamAccountName=$name+'$';DNSHostName=$name+'.fixture.invalid'}
+  [pscustomobject]@{Name=$name;SamAccountName=$name+'$';DNSHostName=$name+'.fixture.invalid';DistinguishedName='CN='+$name+',OU=Site,DC=fixture,DC=invalid';ObjectGUID='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';OperatingSystem='Windows'}
 }
 Export-ModuleMember -Function Get-ADOrganizationalUnit,Get-ADComputer
 """;

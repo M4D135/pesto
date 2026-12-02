@@ -16,24 +16,33 @@ internal static class NameSeriesAvailability
         string Name(int n) => prefix + n.ToString(format, CultureInfo.InvariantCulture) + suffix;
 
         var taken = new SortedSet<int>();
-        foreach (var name in unavailableNames)
+        void MarkTaken(string name)
         {
             if (name.Length != prefix.Length + width + suffix.Length
                 || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                || !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+                || !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return;
             var digits = name.AsSpan(prefix.Length, width);
-            if (digits.ContainsAnyExceptInRange('0', '9')) continue;
+            if (digits.ContainsAnyExceptInRange('0', '9')) return;
             var number = int.Parse(digits, CultureInfo.InvariantCulture);
             if (number >= 1 && number <= maximum) taken.Add(number);
         }
+        foreach (var name in unavailableNames) MarkTaken(name);
 
-        if (exclusions.Count != 0)
+        // A literal exclusion occupies at most one slot. It need not enumerate a six-digit series.
+        List<string>? wildcards = null;
+        foreach (var pattern in exclusions)
+        {
+            if (pattern == "*") return (null, 0);
+            if (pattern.AsSpan().ContainsAny('*', '?')) (wildcards ??= []).Add(pattern);
+            else MarkTaken(pattern);
+        }
+        if (wildcards is not null)
         {
             // ExcludedNames admits only ASCII letters, digits, hyphens and the V1 wildcards * and ?.
             // Compare the whole formatted name since an exclusion may span multiple facets.
             bool Excluded(string name)
             {
-                foreach (var pattern in exclusions)
+                foreach (var pattern in wildcards)
                     if (FileSystemName.MatchesSimpleExpression(pattern, name, ignoreCase: true)) return true;
                 return false;
             }

@@ -128,6 +128,20 @@ try {
         }
         assert.deepEqual(seen, ['P111301PAINF002', 'P111301PAINF003', 'P111301PAINF004', 'P111301PAINF005']);
       });
+      await check('Ajouter : une confirmation annulée peut reprendre le même plan sans relire le nom', async () => {
+        await add.click();
+        const dialog = page.locator('.k-dlg');
+        await dialog.waitFor();
+        const first = await dialog.locator('.k-cw-pre').textContent();
+        await dialog.locator('[data-id="cancel"]').click();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('[data-zone="receipt"] [data-receipt]').count(), 0);
+        await add.click();
+        await dialog.waitFor();
+        assert.equal(await dialog.locator('.k-cw-pre').textContent(), first);
+        await dialog.locator('[data-id="cancel"]').click();
+        await dialog.waitFor({ state: 'hidden' });
+      });
       await check('Ajouter : après la jonction acceptée, ajout et calcul verrouillés avec un message clair', async () => {
         await add.click();
         await page.locator('.k-dlg-foot button', { hasText: 'Confirmer' }).click();

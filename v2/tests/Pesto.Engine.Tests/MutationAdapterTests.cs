@@ -23,6 +23,54 @@ internal sealed class MutationAdapterTests
 
     // ---- refus motivés avant tout envoi (aucun processus, aucune écriture) --------------------
 
+    private sealed class StopBeforeNativeRead : IWindowsCredentialSource
+    {
+        public TaskFallbackAccountMode Mode => TaskFallbackAccountMode.SessionSso;
+        public string? DisplayUserName => null;
+        public ProtectedWindowsCredential? CreateProtectedPayload() => throw new PestoException("fixture.read_reached", "Fixture before native worker");
+        public PestoAdCredential? AcquireForDiagnostic() => throw new NotSupportedException();
+        public PestoAdCredential? AcquireForFallback(string computer, string? newName, string operationId) => throw new NotSupportedException();
+    }
+
+    [Test]
+    public void OpenDirectoryAndMutationAdaptersObservePowerShellRecoveryInTheSameSession()
+    {
+        // Emulate the two successive results of the real process-wide probe without starting a shell.
+        // Hold its serializer and restore its original values before any unrelated test resumes.
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var probe = typeof(WindowsPowerShellProbe);
+        var confirmed = probe.GetField("confirmed", flags)!;
+        var failure = probe.GetField("lastFailure", flags)!;
+        var ticks = probe.GetField("lastFailureTicks", flags)!;
+        lock (probe.GetField("Gate", flags)!.GetValue(null)!)
+        {
+            var original = (confirmed.GetValue(null), failure.GetValue(null), ticks.GetValue(null));
+            try
+            {
+                const string startupFailure = "Runtime cold-start fixture";
+                confirmed.SetValue(null, false);
+                failure.SetValue(null, startupFailure);
+                ticks.SetValue(null, Environment.TickCount64);
+                using var reader = PowerShellDirectoryGateway.ForInteractiveReads(new StopBeforeNativeRead(), null);
+                var writer = new PowerShellMutationGateway();
+                Check.False(writer.IsAvailable, "A failed probe still blocks the runtime");
+                Check.Equal(startupFailure, writer.UnavailableReason, "The original error is reported");
+                Check.Pesto(() => reader.InspectComputer("example.local", "dc.example.local", "PC"), "directory.unavailable", "Unconfirmed runtime blocks reads");
+                confirmed.SetValue(null, true);
+                failure.SetValue(null, null);
+                Check.True(writer.IsAvailable && writer.UnavailableReason is null, "A successful probe re-enables the same adapter");
+                Check.False(writer.Description.Contains(startupFailure, StringComparison.Ordinal), "Diagnostics reflect recovery");
+                Check.Pesto(() => reader.InspectComputer("example.local", "dc.example.local", "PC"), "fixture.read_reached", "The same interactive reader advances to the request");
+            }
+            finally
+            {
+                confirmed.SetValue(null, original.Item1);
+                failure.SetValue(null, original.Item2);
+                ticks.SetValue(null, original.Item3);
+            }
+        }
+    }
+
     [Test]
     public void TransientMutationAdapterRefusesEveryKindOffWindowsWithoutAnySend()
     {

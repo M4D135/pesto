@@ -8,10 +8,15 @@ internal sealed partial class LiveBackend
 {
     private string? PrecreatedJoinCapabilityBlockReason()
     {
-        if (WriteBlockReason is { } blocked) return blocked;
         var read = ConfigOrNull();
-        if (read is null || !Policy(read).AllowPrecreatedJoin) return "POLICY.AllowPrecreatedJoin est désactivée : choisissez le parcours d’un nom libre.";
-        if (Policy(read).BlockReason("join") is { } policy) return policy;
+        var policy = read is null ? null : Policy(read);
+        return GetWriteBlockReason(read, policy) ?? PrecreatedJoinPolicyReason(policy);
+    }
+
+    private string? PrecreatedJoinPolicyReason(V1OperationPolicy? policy)
+    {
+        if (policy?.AllowPrecreatedJoin != true) return "POLICY.AllowPrecreatedJoin est désactivée : choisissez le parcours d’un nom libre.";
+        if (policy.BlockReason("join") is { } blocked) return blocked;
         return mutation is IMutationPrecreatedJoin { SupportsPrecreatedJoin: true } ? null
             : "L’adaptateur n’implémente pas la jonction sur un compte précréé confirmé par GUID.";
     }

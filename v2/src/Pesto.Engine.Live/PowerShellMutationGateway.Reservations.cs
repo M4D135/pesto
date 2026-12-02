@@ -27,7 +27,7 @@ public sealed partial class PowerShellMutationGateway : IMutationJoinReservation
     private T WithReservationMutex<T>(Func<T> operation)
     {
         MutationSessionGuard.RequireWritableSession();
-        if (unavailableReason is not null) throw ReservationRefused(unavailableReason);
+        if (UnavailableReason is { } runtimeFailure) throw ReservationRefused(runtimeFailure);
         using var mutex = new Mutex(false, PostMutationMutexName);
         var owned = false;
         try

@@ -163,8 +163,8 @@ public sealed partial class BridgeDispatcher(IPestoBackend backend)
 
     private static readonly IReadOnlyDictionary<string, Schema> Schemas = new Dictionary<string, Schema>(StringComparer.Ordinal)
     {
-        ["session.info"] = S(), ["dashboard.read"] = S(bools: "inventory"), ["directory.sites"] = S(),
-        ["directory.services"] = S("site", "site"), ["directory.search"] = S("query", "query", ints: "limit"),
+        ["session.info"] = S(), ["dashboard.read"] = S(bools: "inventory"), ["directory.sites"] = S("purpose"),
+        ["directory.services"] = S("site purpose", "site"), ["directory.search"] = S("query", "query", ints: "limit"),
         ["computer.inspect"] = S("computer", "computer"),
         ["attributes.inspect"] = S("computer", "computer"),
         ["attributes.prepare"] = S("inspectionId", "inspectionId values", true, attributeValues: "values"),
@@ -176,7 +176,7 @@ public sealed partial class BridgeDispatcher(IPestoBackend backend)
         ["offlineJoin.prepare"] = S("id", "id", true),
         ["offlineJoin.apply"] = S("planId confirmationName", "planId confirmationName confirmed", true, "confirmed"),
         ["offlineJoin.observe"] = S("id", "id", true),
-        ["names.preview"] = S("type site service computer", "type site service", bools: "alternative"),
+        ["names.preview"] = S("type site service computer purpose", "type site service", bools: "alternative"),
         ["join.precreated.preview"] = S("name targetOU", "name"),
         ["operation.prepare"] = S("kind computer previewId newName targetOU", "kind", true),
         ["operation.execute"] = S("planId confirmationName", "planId confirmationName", true, "entraLeaveConfirmed"),

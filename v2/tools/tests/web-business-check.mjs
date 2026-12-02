@@ -75,10 +75,17 @@ try {
               if (control.localJoined === 'unset') delete data.localJoined;
               data.capabilities = data.capabilities.map((c) => c.id === 'join' ? { ...c, enabled: true, reason: null } : c);
             }
+            if (request.op === 'session.info' && control.unavailableWriteReads > 0) {
+              control.unavailableWriteReads--;
+              data.retryWriteAvailability = true;
+              data.readOnly = true;
+              data.capabilities = data.capabilities.map(c => ({ ...c, enabled: false, reason: 'Initialisation de Windows PowerShell en cours.' }));
+            }
             if (request.op === 'directory.sites') {
               if (control.holdSites) await new Promise((done) => { control.releases.sites = done; });
               if (control.sitesError) throw Object.assign(new Error(control.sitesError), { code: 'directory.unavailable' });
               if (control.siteItems) data.items = structuredClone(control.siteItems);
+              if (control.defaultService) data.items = data.items.map(site => ({ ...site, defaultService: control.defaultService }));
               if (control.serviceWidth !== undefined) data.serviceWidth = control.serviceWidth;
             }
             if (request.op === 'directory.services' && control.holdServices) await new Promise((done) => { control.releases.services = done; });
@@ -120,6 +127,7 @@ try {
       await page.locator('[data-form="target"] input[value="remote"]').waitFor({ state: 'attached' });
       await pickRemote(page); await page.locator('[data-form="search"] [name="query"]').waitFor();
     }
+    else if (options.holdInspect || options.holdServices) await page.locator('main[data-page="' + route + '"]').waitFor();
     else await page.waitForFunction((route) => document.documentElement.dataset.ready === route, route);
     return page;
   };
@@ -158,6 +166,32 @@ try {
       for (const op of ['directory.sites', 'directory.services', 'names.preview']) assert.equal(calls.find(c => c.op === op).args.purpose, 'join');
     } finally { await page.close(); }
   });
+  await check('Jonction : la disponibilité Windows est relue après la première lecture AD réussie si le démarrage a échoué', async () => {
+    const page = await makePage('ajouter', 'join', 'succeeded', { localJoined: false, unavailableWriteReads: 1 });
+    try {
+      await page.locator('[data-zone="preview"] .name-preview .name').waitFor();
+      assert.equal(await page.locator('[data-act="add"]').isEnabled(), true);
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'session.info').length), 2);
+    } finally { await page.close(); }
+  });
+  for (const preprod of [true, false]) await check(`Jonction ${preprod ? 'préproduction' : 'production'} : premier nom immédiat avec le service configuré`, async () => {
+    const defaultService = preprod ? '765' : 'INF';
+    const page = await makePage('ajouter', 'join', 'succeeded', { preprod, localJoined: false, defaultService, holdServices: true });
+    try {
+      await page.locator('[data-zone="preview"] .name-preview .name').waitFor();
+      assert.equal(await page.locator('[name="service"]').inputValue(), defaultService);
+      assert.equal(await page.locator('[data-act="add"]').isEnabled(), true);
+      const calls = await page.evaluate(() => window.fixture.calls);
+      const name = calls.findIndex(c => c.op === 'names.preview');
+      const suggestions = calls.findIndex(c => c.op === 'directory.services');
+      assert.equal(calls.filter(c => c.op === 'names.preview').length, 1);
+      assert.equal(calls[name].args.service, defaultService);
+      if (preprod) assert.equal(suggestions, -1);
+      else assert(suggestions === -1 || name < suggestions);
+      assert.equal(calls.some(c => c.op === 'operation.prepare'), false);
+    } finally { await page.close(); }
+  });
+
   const selectComputer = async (page, name = 'P111301PAINF001') => {
     await pickRemote(page);
     await page.locator('[data-form="search"] [name="query"]').fill(name);
@@ -585,6 +619,101 @@ try {
       assert.equal(await page.locator('[data-zone="move"] [role="alert"]').count(), 0);
     } finally { await page.close(); }
   });
+  await check('Recherche du poste : un nom exact ouvre le renommage, plusieurs résultats attendent le choix', async () => {
+    const page = await makePage('unposte');
+    try {
+      await pickRemote(page);
+      const search = page.locator('[data-form="search"]');
+      const query = search.locator('[name="query"]');
+      const apply = page.getByRole('button', { name: 'Appliquer le renommage' });
+      await query.fill('111301');
+      await search.getByRole('button').click();
+      await page.locator('[data-pick]').first().waitFor();
+      assert.equal(await apply.isVisible(), true);
+      assert.equal(await apply.isDisabled(), true);
+      await query.fill('p111301painf001');
+      await search.getByRole('button').click();
+      await page.locator('[data-zone="rename"] .name-preview .name').waitFor();
+      assert.equal(await apply.isEnabled(), true);
+      assert.match(await page.locator('[data-zone="identity"]').innerText(), /P111301PAINF001/);
+      const computed = await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'names.preview'));
+      assert.deepEqual(computed.map(c => c.args.computer), ['P111301PAINF001']);
+      await query.fill('AUTRE');
+      assert.equal(await apply.isDisabled(), true);
+      assert.equal(await page.evaluate(() => window.fixture.calls.some(c => c.op === 'operation.prepare')), false);
+    } finally { await page.close(); }
+  });
+
+  await check('Renommer reste visible pendant la lecture et devient utilisable sans attendre les suggestions', async () => {
+    const local = 'P111301PAINF001';
+    const page = await makePage('unposte', 'rename', 'succeeded', { sessionComputer: local, localJoined: true, holdInspect: true, holdServices: true, holdPreview: true });
+    try {
+      await page.waitForFunction(name => !!window.fixture.releases[name], local);
+      const apply = page.getByRole('button', { name: 'Appliquer le renommage' });
+      assert.equal(await apply.isVisible(), true);
+      assert.equal(await apply.isDisabled(), true);
+      await page.evaluate(name => window.fixture.releases[name](), local);
+      await page.waitForFunction(() => !!window.fixture.releases.preview);
+      assert.equal(await apply.isDisabled(), true);
+      assert.equal(await page.evaluate(() => window.fixture.calls.some(c => c.op === 'directory.services')), false);
+      await page.locator('[data-form="rename"] button[type="submit"]').click();
+      await page.evaluate(() => { window.fixture.holdPreview = false; window.fixture.releases.preview(); });
+      await page.locator('[data-zone="rename"] .name-preview .name').waitFor();
+      assert.equal(await apply.isEnabled(), true);
+      await apply.click();
+      const dialog = page.locator('.k-dlg');
+      await dialog.waitFor();
+      await page.evaluate(() => { window.fixture.holdInspect = false; window.fixture.holdServices = false; window.fixture.releases.services(); });
+      await dialog.locator('[data-id="confirm"]').click();
+      await page.locator('[data-zone="receipt"] [data-status="succeeded"]').waitFor();
+      await page.waitForFunction(() => !document.querySelector('[data-zone="identity"] [aria-busy]'));
+      const calls = await page.evaluate(() => window.fixture.calls);
+      assert.equal(calls.filter(c => c.op === 'names.preview').length, 1);
+      assert(calls.findIndex(c => c.op === 'names.preview') < calls.findIndex(c => c.op === 'directory.services'));
+      assert.equal(calls.filter(c => c.op === 'operation.execute').length, 1);
+      assert.equal(calls.find(c => c.op === 'operation.prepare').args.computer, local);
+    } finally { await page.close(); }
+  });
+
+  for (const unavailableWriteReads of [0, 1, 2]) await check(`Session Windows : ${unavailableWriteReads} lecture(s) d’écriture provisoirement indisponible(s)`, async () => {
+    const local = 'P111301PAINF001';
+    const page = await makePage('unposte', 'rename', 'succeeded', { sessionComputer: local, localJoined: true, unavailableWriteReads });
+    try {
+      if (unavailableWriteReads === 2) {
+        assert.equal(await page.locator('[data-act="apply"]').isEnabled(), false);
+        assert.match(await page.locator('[data-zone="move"]').innerText(), /Initialisation de Windows PowerShell/);
+        await selectComputer(page, 'S111301PAADM001');
+      }
+      await page.locator('[data-zone="rename"] .name-preview').waitFor();
+      assert.equal(await page.locator('[data-act="apply"]').isEnabled(), true);
+      assert.equal(await page.locator('[data-act="domove"]').isEnabled(), true);
+      const calls = await page.evaluate(() => window.fixture.calls);
+      assert.equal(calls.filter(c => c.op === 'session.info').length, 1 + unavailableWriteReads);
+      assert.equal(calls.filter(c => c.op === 'operation.prepare' || c.op === 'operation.execute').length, 0);
+    } finally { await page.close(); }
+  });
+
+  await check('Renommage annulé puis confirmé : le nouveau plan utilise un aperçu frais', async () => {
+    const page = await makePage('unposte', 'rename');
+    try {
+      await selectComputer(page);
+      await page.locator('[data-zone="rename"] .name-preview').waitFor();
+      const apply = page.locator('[data-act="apply"]');
+      await apply.click();
+      const dialog = page.locator('.k-dlg');
+      await dialog.locator('[data-id="cancel"]').click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'names.preview').length), 1);
+      await confirm(page, 'apply');
+      await page.locator('[data-zone="receipt"] [data-status="succeeded"]').waitFor();
+      const calls = await page.evaluate(() => window.fixture.calls);
+      const plans = calls.filter(c => c.op === 'operation.prepare');
+      assert.equal(plans.length, 2);
+      assert.notEqual(plans[0].args.previewId, plans[1].args.previewId);
+      assert.equal(calls.filter(c => c.op === 'operation.execute').length, 1);
+    } finally { await page.close(); }
+  });
+
   await check('Un poste en mode réel : ce poste joint est lu d’office, même quand la jonction reste autorisée', async () => {
     const page = await makePage('unposte', 'rename', 'succeeded', { sessionComputer: 'P111301PAINF001', localJoined: true });
     try {
@@ -642,7 +771,7 @@ try {
       await page.locator('[data-zone="identity"] [role="status"]').waitFor();
       assert.match(await page.locator('[data-zone="identity"]').innerText(), /n’est pas membre du domaine.*Ajouter ce PC au domaine/);
       assert.equal(await page.locator('[data-form="rename"]').count(), 0);
-      assert.equal(await page.evaluate(() => window.fixture.calls.filter((c) => c.op === 'computer.inspect').length), 0);
+      assert.equal(await page.evaluate(() => window.fixture.calls.some(c => ['computer.inspect', 'directory.sites', 'directory.services', 'names.preview'].includes(c.op))), false);
     } finally { await page.close(); }
   });
   await check('Un poste en mode réel : un poste membre absent de l’annuaire n’est jamais renvoyé vers la jonction', async () => {
@@ -668,11 +797,10 @@ try {
       assert.match(await page.locator('[data-zone="rename"]').innerText(), /Chargement des sites/);
       assert.equal(await page.locator('[data-form="rename"], [data-form="move"]').count(), 0);
       assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'directory.services').length), 0);
-      await search.fill('recherche en cours');
       await page.waitForFunction(() => typeof window.fixture.releases.sites === 'function');
       await page.evaluate(() => window.fixture.releases.sites());
       await page.locator('[data-form="rename"] [name="service"] + datalist option[value="INF"]').waitFor({ state: 'attached' });
-      assert.equal(await search.inputValue(), 'recherche en cours');
+      assert.equal(await search.inputValue(), 'V111301LYINF001');
       assert.equal(await page.locator('[data-form="rename"] [name="site"]').inputValue(), 'lyon');
       assert.equal(await page.locator('[data-form="rename"] [name="type"]:checked').inputValue(), 'V');
       const calls = await page.evaluate(() => window.fixture.calls);
@@ -885,7 +1013,7 @@ try {
       const calls = await page.evaluate(() => window.fixture.calls);
       assert.deepEqual(calls.filter((c) => c.op === 'operation.prepare').map((c) => c.args.kind), ['move']);
       assert.equal(calls.filter((c) => c.op === 'operation.execute').length, 1);
-      assert.equal(calls.filter((c) => c.op === 'names.preview').length, 0);
+      assert.deepEqual(calls.filter(c => c.op === 'names.preview').map(c => c.args.computer), ['P111301PAINF001']);
       assert(calls.find((c) => c.op === 'computer.inspect'));
     } finally { await page.close(); }
   });

@@ -156,7 +156,7 @@ Les scripts `Input` et `Click` des bancs refusent un élément masqué. Les banc
 - La route attendue du parent de coexistence devient `#/parametres?section=interface`.
 - Coexistence, après la fermeture du premier enfant : `ShowDirectory` (`DemoQualificationScripts`, même script que l’étape du banc de configuration) rouvre Annuaire. La capture `parent-preserved.png` montre donc le brouillon conservé, comme en 2.0.14 (route `#/parametres`, brouillon identique). `ShowInterface` est ensuite rejouée avant le second enfant.
 - Aucun contrôle, aucune capture ni aucun dialogue n’est ajouté : 44 contrôles, 6 captures et 7 dialogues de configuration, 6 transitions de démonstration.
-- Le banc « mise à jour par l’interface » exécute le programme de la base A (`962f3ba`) avec son interface et ses propres scripts compilés : l’étape `ShowUpdates` n’y est pas exécutée tant que cette base ne change pas. Le validateur `Pesto.UpdateQualification` (`UiSuite.cs`) accepte dès maintenant les `uiSteps` avec ou sans `ShowUpdates` en tête. Sans ce changement, il refuserait la preuve dès que la base passerait à 2.0.15 ou après.
+- Pour la 2.1, le banc Windows exerce la mise à jour par l’interface depuis la version 2.0.16 (`008975b`). Il ouvre la section des mises à jour avec `ShowUpdates` avant de sélectionner le paquet.
 
 Ces étapes n’ont tourné sur aucun runner Windows à la date de 2.0.15 ([QUALIFICATION-WINDOWS.md](QUALIFICATION-WINDOWS.md)).
 

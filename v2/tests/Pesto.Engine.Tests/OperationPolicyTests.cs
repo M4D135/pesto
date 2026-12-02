@@ -12,12 +12,16 @@ internal sealed class OperationPolicyTests
     private const string Second = "P111301PAINF010";
     private const string Guid = "11111111-1111-1111-1111-111111111111";
 
-    private sealed class ManagedMutation : IMutationGateway, IMutationManagedPolicy, IFixtureEntraPreparation
+    private sealed class ManagedMutation : IMutationGateway, IMutationManagedPolicy, IMutationAvailability, IFixtureEntraPreparation
     {
         public string Description => "fixture politique, sans système";
         public MutationManagedPolicy Managed = new();
         public readonly List<MutationRequest> Requests = [];
-        public MutationManagedPolicy ReadManagedPolicy() => Managed;
+        public bool IsAvailable { get; set; } = true;
+        public bool CanRetryAvailability { get; set; }
+        public string? UnavailableReason => IsAvailable ? null : "Fixture unavailable";
+        public int PolicyReads;
+        public MutationManagedPolicy ReadManagedPolicy() { PolicyReads++; return Managed; }
         public MutationOutcome Execute(MutationRequest request)
         { Requests.Add(request); return new(MutationStatus.PendingRestart, 20, "Fixture acceptée", true); }
     }
@@ -126,6 +130,34 @@ internal sealed class OperationPolicyTests
             "reservation.unavailable", "Un adaptateur sans parcours réservation ne prépare pas cette jonction");
         Check.Contains("ReserveNamesInAD", Harness.Call(reserved.Backend, "diagnostics.read").ToJsonString(), "Réservation absente signalée");
         Check.Equal(0, reserved.Mutation.Requests.Count, "Aucun envoi ni réservation fictive");
+    }
+
+    [Test]
+    public void OnlyARetryableAdapterFailureAsksTheScreenToRefreshWriteAvailability()
+    {
+        var world = World();
+        bool Retry() => Harness.Bool(Harness.Call(world.Backend, "session.info"), "retryWriteAvailability");
+        world.Mutation.IsAvailable = false;
+        Check.False(Retry(), "A permanent unavailability does not trigger a retry");
+        world.Mutation.CanRetryAvailability = true;
+        Check.True(Retry(), "The temporarily unavailable runtime may recover");
+        world.Mutation.IsAvailable = true;
+        Check.False(Retry(), "A healthy runtime needs no refresh");
+        world.Mutation.Managed = new(IncidentMode: true);
+        Check.False(Retry(), "A policy denial is not a transient adapter error");
+    }
+
+    [Test]
+    public void SessionCapabilitiesShareOnePolicyObservationAndRefreshOnNextRequest()
+    {
+        var world = World();
+        var first = Harness.Call(world.Backend, "session.info");
+        Check.False(Harness.Bool(first, "readOnly"), "First policy permits writes");
+        Check.Equal(1, world.Mutation.PolicyReads, "One managed policy read for all capabilities");
+        world.Mutation.Managed = new(IncidentMode: true);
+        var second = Harness.Call(world.Backend, "session.info");
+        Check.True(Harness.Bool(second, "readOnly"), "The next request observes the policy change");
+        Check.Equal(2, world.Mutation.PolicyReads, "Fresh policy on each session read");
     }
 
     [Test]

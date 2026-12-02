@@ -18,26 +18,27 @@ internal sealed partial class LiveBackend
     private readonly Dictionary<string, AttributeInspectionEntry> attributeInspections = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AttributePreparedEntry> attributePlans = new(StringComparer.Ordinal);
 
-    private string? AttributesCapabilityBlockReason()
+    private string? AttributesCapabilityBlockReason(V1OperationPolicy? observed)
     {
-        try { _ = RequireAttributes(writing: true); return null; }
+        try { _ = RequireAttributes(writing: true, observed); return null; }
         catch (PestoException error) { return error.Message; }
         catch (Exception) { return "Le contexte des attributs AD ne peut pas être confirmé."; }
     }
-    private IMutationAttributes RequireAttributes(bool writing)
+    private IMutationAttributes RequireAttributes(bool writing, V1OperationPolicy? observed = null)
     {
         if (mutation is not IMutationAttributes provider || mutation is not IMutationReceiptFinalizer)
             throw new PestoException("attributes.unavailable", "Le fournisseur d’attributs AD et de reçus durables n’est pas disponible.");
         if (mutation is IMutationAvailability { IsAvailable: false } availability)
             throw new PestoException("attributes.unavailable", availability.UnavailableReason ?? "Fournisseur AD indisponible.");
-        _ = RequireConfig(); RequireUnchangedConfiguration();
+        var read = RequireConfig(); RequireUnchangedConfiguration();
         AttributeMutationRules.RequireLiveConfiguration(AttributeConfigurationText());
         if (writing)
         {
             if (Environment.GetEnvironmentVariable("PESTO_READONLY_SESSION") == "1")
                 throw new PestoException("attributes.readonly", "La consultation interdit toute modification des attributs AD.");
-            Policy(RequireConfig()).RequireSupported("attributes");
-            if (WriteBlockReason is { } reason) throw new PestoException("attributes.unavailable", reason);
+            var policy = observed ?? Policy(read);
+            policy.RequireSupported("attributes");
+            if (GetWriteBlockReason(read, policy) is { } reason) throw new PestoException("attributes.unavailable", reason);
         }
         return provider;
     }

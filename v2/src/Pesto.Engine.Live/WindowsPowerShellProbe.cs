@@ -15,7 +15,7 @@ public static class WindowsPowerShellProbe
     private const int ProbeTimeoutMilliseconds = 60000;
     private const long FailureRetryMilliseconds = 30000;
     private static readonly object Gate = new();
-    private static bool confirmed;
+    private static volatile bool confirmed;
     private static string? lastFailure;
     private static long lastFailureTicks;
 
@@ -23,6 +23,7 @@ public static class WindowsPowerShellProbe
     {
         get
         {
+            if (confirmed) return null;
             lock (Gate)
             {
                 if (confirmed) return null;

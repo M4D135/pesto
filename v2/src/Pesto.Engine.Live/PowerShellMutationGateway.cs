@@ -52,7 +52,7 @@ public sealed partial class PowerShellMutationGateway : IMutationGateway, IMutat
         Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
     private readonly string? v1InstallationPath;
-    private readonly string? unavailableReason;
+    private readonly string description;
     private readonly ITaskFallbackCredentialSource? fallbackCredentials;
     private readonly ITaskSchedulerTransport? taskTransport;
     private readonly string? taskGpRoot;
@@ -69,9 +69,10 @@ public sealed partial class PowerShellMutationGateway : IMutationGateway, IMutat
     /// Divulgué au moteur pour l'aperçu du plan (port du control summary V1, <see cref="IMutationFallbackDisclosure"/>).</summary>
     public TaskFallbackAccountMode FallbackAccountMode => fallbackCredentials?.Mode ?? TaskFallbackAccountMode.SessionSso;
 
-    public string Description { get; }
-    public bool IsAvailable => unavailableReason is null;
-    public string? UnavailableReason => unavailableReason;
+    public string Description => UnavailableReason is { } reason ? description + " · " + reason : description;
+    public bool IsAvailable => UnavailableReason is null;
+    public string? UnavailableReason => WindowsPowerShellProbe.UnavailableReason;
+    public bool CanRetryAvailability => OperatingSystem.IsWindows();
 
     /// <param name="v1InstallationPath">Installation V1 dont le cfg.json commande la politique de repli (lu, jamais écrit).</param>
     /// <param name="fallbackCredentials">Source du compte AD explicitement saisi pour le repli authentifié V1 ;
@@ -92,17 +93,13 @@ public sealed partial class PowerShellMutationGateway : IMutationGateway, IMutat
         receiptAudit = new ReceiptAuditTrail(auditSink ?? new WindowsReceiptAuditSink());
         this.clockReader = clockReader ?? new WindowsClockSkewReader();
         groupExclusionReader = groupReader ?? new PowerShellDirectoryGateway(fallbackCredentials as IWindowsCredentialSource, this.v1InstallationPath);
-        unavailableReason = Probe();
         FallbackPolicyState = TaskFallbackPolicy.ReadAllowPasswordTaskFallback(this.v1InstallationPath);
         var transportState = taskTransport is not null ? "injecté"
             : OperatingSystem.IsWindows() ? "COM Planificateur (mémoire seule)" : "aucun hors Windows — repli refusé, jamais simulé";
-        Description = "Windows PowerShell 5.1 · adaptateur de mutations transitoire (gardes d’écriture portées de V1) · identité Windows ou compte AD explicite · non qualifié Windows/AD"
-            + (unavailableReason is null ? "" : " · " + unavailableReason)
+        description = "Windows PowerShell 5.1 · adaptateur de mutations transitoire (gardes d’écriture portées de V1) · identité Windows ou compte AD explicite · non qualifié Windows/AD"
             + " · repli V1 par tâche sous compte AD : politique lue « " + FallbackPolicyState + " », compte « "
             + (FallbackAccountMode == TaskFallbackAccountMode.ExplicitAccount ? "explicite" : "session SSO") + " », transport « " + transportState + " »";
     }
-
-    private static string? Probe() => WindowsPowerShellProbe.UnavailableReason;
 
     // ---- point d'entrée -------------------------------------------------------------------
 
@@ -111,7 +108,7 @@ public sealed partial class PowerShellMutationGateway : IMutationGateway, IMutat
         // Tout ce qui est prouvable avant envoi refuse en Failed (rien d'écrit) : un refus qui n'a jamais quitté
         // le processus ne peut pas être « incertain ». Seuls les résultats réellement inconnus après envoi sont Uncertain.
         if (Inspect(request) is { } invalid) return invalid;
-        if (unavailableReason is not null) return Refused(96, unavailableReason);
+        if (UnavailableReason is { } reason) return Refused(96, reason);
 
         var mutex = new Mutex(false, PostMutationMutexName);
         bool owned;

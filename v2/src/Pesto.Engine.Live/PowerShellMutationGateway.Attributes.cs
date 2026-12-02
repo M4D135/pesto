@@ -16,7 +16,7 @@ public sealed partial class PowerShellMutationGateway : IMutationAttributes
 
     private AttributeConfiguration ReadAttributeConfiguration()
     {
-        if (unavailableReason is not null) throw new PestoException("attributes.unavailable", unavailableReason);
+        if (UnavailableReason is { } runtimeFailure) throw new PestoException("attributes.unavailable", runtimeFailure);
         if (v1InstallationPath is null) throw AttributeMutationRules.Refused("Configuration des attributs absente.");
         var path = Path.Combine(v1InstallationPath, "cfg.json"); RequireNoReparsePoint(path);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -194,7 +194,7 @@ public sealed partial class PowerShellMutationGateway : IMutationAttributes
 
     private T WithAttributeObservationMutex<T>(Func<T> action, bool writing)
     {
-        if (unavailableReason is not null) throw new PestoException("attributes.unavailable", unavailableReason);
+        if (UnavailableReason is { } runtimeFailure) throw new PestoException("attributes.unavailable", runtimeFailure);
         if (writing && Environment.GetEnvironmentVariable("PESTO_READONLY_SESSION") == "1") throw new PestoException("attributes.readonly", "La consultation conserve tous les reçus et verrous.");
         if (writing)
         {

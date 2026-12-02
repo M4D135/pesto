@@ -49,19 +49,18 @@ internal sealed partial class LiveBackend
         throw new PestoException("join.preprod", "Le code du site PREPROD est absent ou ambigu dans la configuration.");
     }
 
-    private ResolvedSite PreprodDestination(V1Config read, IDirectoryGateway adapter)
+    private static ResolvedSite PreprodDestination(V1Config read)
     {
         if (string.IsNullOrWhiteSpace(read.PreprodOu))
             throw new PestoException("join.preprod", "L’OU de préproduction n’est pas configurée.");
         var code = PreprodCode(read);
-        _ = ResolveTargetGuid(read, adapter, read.PreprodOu);
         return new("PREPROD", "Préproduction", code, read.PreprodOu);
     }
 
     private (ResolvedSite Site, SelectedSiteOu? Selection) JoinSiteForInventory(V1Config read, IDirectoryGateway adapter, string wanted)
     {
         if (read.Production) return SiteForInventory(read, adapter, wanted);
-        var site = PreprodDestination(read, adapter);
+        var site = PreprodDestination(read);
         if (!new[] { site.Id, site.Code, site.Ou }.Contains(wanted, StringComparer.OrdinalIgnoreCase))
             throw new PestoException("join.preprod", "La jonction en préproduction impose le site PREPROD configuré.");
         return (site, new(site.Ou, null));

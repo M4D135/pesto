@@ -20,11 +20,11 @@ Une configuration nouvellement enregistrée ne crée pas d’adaptateur AD dans 
 |---|---|---|
 | `session.info` | `{}` | Identité, domaine/DC observés, appartenance de ce poste au domaine lue par Windows (`localJoined`, `null` si inconnue), mode, lecture seule, capacités et raisons |
 | `dashboard.read` | `{inventory?}` | L’accueil réel lit les reçus avec `inventory:false`. Rafraîchir lit aussi les compteurs et les sites du parc. |
-| `directory.sites` | `{}` | Sites et OU réellement lus |
-| `directory.services` | `{site}` | Codes et libellés du catalogue actif |
+| `directory.sites` | `{purpose?}` | Sites et OU réellement lus |
+| `directory.services` | `{site,purpose?}` | Codes et libellés du catalogue actif |
 | `directory.search` | `{query,limit?}` | Liste bornée, complétude, date de lecture |
 | `computer.inspect` | `{computer}` | GUID/OU/nom, type, contrôles observés et `inManagedScope` (`true` dans la racine, `false` hors racine, `null` si le DN ne permet pas de conclure) |
-| `names.preview` | `{type,site,service,computer?,alternative?}` | Nom, OU, `previewId`, source, dates et complétude ; aucune mutation AD ; bail temporaire si coordination configurée |
+| `names.preview` | `{type,site,service,computer?,alternative?,purpose?}` | Nom, OU, `previewId`, source, dates et complétude ; aucune mutation AD ; bail temporaire si coordination configurée |
 | `join.precreated.preview` | `{name,targetOU?}` | Sélection explicite d’un compte précréé : nom, GUID, OU/GUID, DC et profil local liés à un `previewId` ; politique requise, aucune création |
 | `operation.prepare` | `{kind,computer?,previewId?,newName?,targetOU?}` | Plan frais `join/rename/move/renameMove`, étapes/avertissements/expiration |
 | `operation.execute` | `{planId,confirmationName,entraLeaveConfirmed?}` | Reçu ; nom exact, identité relue, plan consommé une fois ; consentement Entra séparé lorsque le plan l’exige |
@@ -42,6 +42,8 @@ Une configuration nouvellement enregistrée ne crée pas d’adaptateur AD dans 
 | `logs.list` | `{query?,level?}` | Journal de session, pas un historique fictif de fichiers jamais relus |
 | `settings.get/save` | Schéma historique fermé | Compatibilité du moteur ; en réel, save limite les changements hérités à la convention |
 | `diagnostics.read` | `{}` | Contrôles et raisons de refus |
+
+L’écran de jonction envoie `purpose: "join"` pour les sites, les services et l’aperçu. Le moteur applique alors la destination de jonction configurée.
 
 Les objets de `directory.search` et `computer.inspect` exposent les facettes `type`, `site` et `service` de la convention active. Le type vaut `P`, `S`, `V` ou `null` quand le nom ne correspond pas à la convention. Le site d’un poste est son code de nommage. Pour une sélection, l’interface transmet le champ `selector` de `directory.sites`, qui contient le DN exact en mode réel. Elle utilise l’identifiant historique lorsque le sélecteur est absent.
 

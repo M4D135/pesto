@@ -73,6 +73,7 @@ export function render(main, ctx) {
   const stops = [reveal(main), mountReservations(main, ctx)];
   let alive = true;
   let preview = null;
+  let cancelledPlan = null;
   let busy = false;
   let computeToken = 0;
   let lastValues = null;
@@ -81,6 +82,7 @@ export function render(main, ctx) {
   let expiryTimer = 0;
   let joinRequested = null;
   let preprodLocked = false;
+  let suggestedService = null;
   let serviceSpec = serviceCodeSpec();
 
   const identity = main.querySelector('[data-zone="identity"]');
@@ -89,7 +91,7 @@ export function render(main, ctx) {
   const addButton = main.querySelector('[data-act="add"]');
   const addHint = main.querySelector('[data-slot="add-hint"]');
   let cap = ctx.capability('join');
-  const precreatedCap = ctx.capability('joinPrecreated');
+  let precreatedCap = ctx.capability('joinPrecreated');
   const live = ctx.session()?.mode === 'live';
   const membershipReason = () => !live || ctx.session()?.localJoined === false ? null
     : ctx.session()?.localJoined === true
@@ -108,8 +110,9 @@ export function render(main, ctx) {
     finally { if (alive) button.disabled = false; }
   });
   const modeZone = main.querySelector('[data-zone="join-mode"]');
+  const precreatedHint = () => precreatedCap.enabled ? 'Le nom et l’OU du compte seront vérifiés avant activation. Aucun compte ni droit AD ne sera créé ou modifié par cet aperçu.' : precreatedCap.reason || 'La politique de jonction sur compte précréé est désactivée.';
   modeZone.innerHTML = live ? field({ name: 'usePrecreated', label: 'Utiliser un compte ordinateur déjà créé dans AD', type: 'switch', disabled: !precreatedCap.enabled,
-    hint: precreatedCap.enabled ? 'Le nom et l’OU du compte seront vérifiés avant activation. Aucun compte ni droit AD ne sera créé ou modifié par cet aperçu.' : precreatedCap.reason || 'La politique de jonction sur compte précréé est désactivée.' }) : '';
+    hint: precreatedHint() }) : '';
   const modeInput = modeZone.querySelector('[name="usePrecreated"]');
   const precreated = () => live && precreatedCap.enabled === true && modeInput?.checked === true;
 
@@ -130,6 +133,7 @@ export function render(main, ctx) {
   }
 
   function setPreview(p) {
+    cancelledPlan = null;
     clearTimeout(expiryTimer);
     preview = !membershipReason() && p && p.complete === true && typeof p.name === 'string' && !!p.name && typeof p.previewId === 'string' && !!p.previewId
       && typeof p.ou === 'string' && !!p.ou && Date.parse(p.expiresAt) > Date.now()
@@ -177,6 +181,7 @@ export function render(main, ctx) {
   serviceInput.setAttribute('list', serviceList.id);
   serviceInput.insertAdjacentElement('afterend', serviceList);
   serviceInput.addEventListener('input', () => {
+    suggestedService = null;
     const start = serviceInput.selectionStart, end = serviceInput.selectionEnd;
     const normalized = serviceInput.value.toUpperCase();
     if (normalized !== serviceInput.value) {
@@ -213,6 +218,21 @@ export function render(main, ctx) {
     try {
       const { items, locked, serviceWidth } = await ctx.call('directory.sites', { purpose: 'join' });
       if (!alive || token !== sitesToken) return;
+      if (ctx.session()?.retryWriteAvailability === true) {
+        try {
+          await ctx.refreshSession();
+        } catch (error) {
+          if (alive && token === sitesToken) toast(errorText(error), { tone: 'warn' });
+        }
+        if (!alive || token !== sitesToken) return;
+        cap = ctx.capability('join');
+        precreatedCap = ctx.capability('joinPrecreated');
+        if (modeInput) {
+          modeInput.disabled = !precreatedCap.enabled;
+          modeZone.querySelector('.k-hint').textContent = precreatedHint();
+        }
+        if (!paintMembership()) return;
+      }
       serviceSpec = serviceCodeSpec(serviceWidth);
       serviceInput.maxLength = serviceSpec.maxLength;
       serviceInput.pattern = serviceSpec.pattern;
@@ -222,13 +242,13 @@ export function render(main, ctx) {
       preprodLocked = locked === true;
       select.disabled = preprodLocked;
       if (preprodLocked) form.setMessage('site', 'Préproduction : destination imposée par la configuration.', 'info');
-      select.innerHTML = (items ?? []).map((s) => `<option value="${esc(s.selector ?? s.id)}">${esc(s.name === s.code || !s.name ? s.code : s.name + ' (' + s.code + ')')}</option>`).join('') || '<option value="">Aucun site trouvé</option>';
+      select.innerHTML = (items ?? []).map((s) => `<option value="${esc(s.selector ?? s.id)}" data-service="${esc(s.defaultService ?? '')}">${esc(s.name === s.code || !s.name ? s.code : s.name + ' (' + s.code + ')')}</option>`).join('') || '<option value="">Aucun site trouvé</option>';
       if (!items?.length) {
         form.setMessage('site', 'Aucun site de la configuration n’a été trouvé. Vérifiez les OU dans Paramètres.', 'warn');
         serviceList.replaceChildren();
         return;
       }
-      loadServices(true);
+      loadServices();
     } catch (err) {
       if (!alive || token !== sitesToken) return;
       formHost.querySelector('[name="site"]').innerHTML = '<option value="">Indisponible</option>';
@@ -244,26 +264,44 @@ export function render(main, ctx) {
     loadSites();
   });
 
-  async function loadServices(calculate = false) {
+  async function loadServices() {
     const token = ++servicesToken;
-    const previewToken = computeToken;
-    const site = formHost.querySelector('[name="site"]')?.value;
+    const selected = formHost.querySelector('[name="site"]').selectedOptions[0];
+    const site = selected?.value;
     if (!site) return;
     serviceInput.disabled = preprodLocked;
     form.setMessage('service', null);
     serviceList.replaceChildren();
+    const defaultService = selected.dataset.service;
+    if (preprodLocked || !serviceInput.value || serviceInput.value === suggestedService) {
+      suggestedService = defaultService || null;
+      serviceInput.value = suggestedService ?? '';
+    }
+    const hasService = serviceInput.value.length === serviceSpec.maxLength && !serviceInput.validity.patternMismatch;
+    const earlyPreview = hasService ? compute(form.values(), false) : null;
+    if (preprodLocked && defaultService) {
+      serviceList.append(new Option(defaultService, defaultService));
+      return;
+    }
+    const previewToken = computeToken;
+    if (earlyPreview) {
+      await earlyPreview;
+      if (!alive || token !== servicesToken) return;
+    }
     try {
       const { items } = await ctx.call('directory.services', { site, purpose: 'join' });
       if (!alive || token !== servicesToken) return;
       serviceInput.disabled = preprodLocked;
       // Le select V1 choisissait automatiquement sa première option. Avec le champ libre,
       // conserver ce comportement pour le premier aperçu, sans écraser une saisie déjà commencée.
-      if (items?.length && (preprodLocked || !serviceInput.value.trim()))
-        serviceInput.value = String(items[0].code ?? '').toUpperCase();
+      if (previewToken === computeToken && items?.length && (preprodLocked || !serviceInput.value.trim())) {
+        suggestedService = String(items[0].code ?? '').toUpperCase();
+        serviceInput.value = suggestedService;
+      }
       serviceList.innerHTML = (items ?? []).map((s) => `<option value="${esc(s.code)}" label="${esc(s.name === s.code || !s.name ? s.code : s.name + ' (' + s.code + ')')}"></option>`).join('');
       if (!(items ?? []).length) form.setMessage('service', 'Aucun service connu : saisissez le code manuellement.', 'warn');
       // Suggestions may arrive after a manual preview or while its plan is being prepared.
-      if (calculate && previewToken === computeToken && !busy && serviceInput.value.trim()) await compute(form.values(), false);
+      if (!hasService && previewToken === computeToken && !busy && serviceInput.value.trim()) await compute(form.values(), false);
     } catch (err) {
       if (!alive || token !== servicesToken) return;
       // Les suggestions ne sont pas une condition de saisie : un code valide reste utilisable.
@@ -276,7 +314,7 @@ export function render(main, ctx) {
     computeToken++;
     lastValues = null;
     setPreview(null);
-    if (e.target.name === 'site') loadServices(true);
+    if (e.target.name === 'site') loadServices();
     else if (formHost.querySelector('[name="service"]').value) compute(form.values(), false);
   });
 
@@ -341,6 +379,11 @@ export function render(main, ctx) {
       : lastValues.accountMode !== 'new' || ['type', 'site', 'service'].some((key) => values[key] !== lastValues[key]))) {
       computeToken++; setPreview(null); announce('Les choix ont changé : calculez un nouvel aperçu.'); return;
     }
+    if (cancelledPlan && !(Date.parse(cancelledPlan.expiresAt) > Date.now())) {
+      if (precreated()) await computeExisting(precreatedForm.values());
+      else await compute(values, false);
+      return;
+    }
     const token = computeToken;
     const previewId = preview.previewId;
     const chosen = preview;
@@ -353,7 +396,8 @@ export function render(main, ctx) {
     busy = true;
     addButton.disabled = true;
     try {
-      const plan = await ctx.call('operation.prepare', { kind: 'join', previewId });
+      const plan = cancelledPlan ?? await ctx.call('operation.prepare', { kind: 'join', previewId });
+      cancelledPlan = null;
       if (!alive || token !== computeToken || preview?.previewId !== previewId) return;
       if (plan?.kind !== 'join' || plan.newName !== chosen.name || plan.confirmationName !== chosen.name || plan.targetOU !== chosen.ou
         || (chosen.joinAccountMode === 'precreated' && (plan.joinAccountMode !== 'precreated' || plan.computerGuid !== chosen.computerGuid || plan.reservationRequired !== false)))
@@ -389,6 +433,9 @@ export function render(main, ctx) {
           paintIdentity();
           updateCommands();
         }).catch(() => {});
+      } else if (outcome.reason === 'cancelled' && token === computeToken && preview?.previewId === previewId) {
+        // Preparation consumed the preview. The unsent plan can still be confirmed until it expires.
+        cancelledPlan = plan;
       } else if (outcome.reason === 'collision' && outcome.error?.code === 'name.taken' && !precreated()) {
         await replaceTakenPreview(outcome.error);
       } else if (outcome.reason === 'collision') {

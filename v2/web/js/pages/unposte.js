@@ -6,6 +6,7 @@
 import { icon } from '../icons.js';
 import { esc, applyVars, reveal, errorText, announce, toast, formatDateTime } from '../ui.js';
 import { field, createForm, pill, bindCopy } from '../kit/index.js';
+import { completePreview } from '../state.js';
 import { serviceCodeSpec } from '../service-code.js';
 import { confirmAndExecute, refusalMarkup, receiptMarkup, receiptFeedback } from '../writeflow.js';
 
@@ -43,8 +44,13 @@ function layout() {
     </div>
     <div class="grid">
       <section class="card span-6 reveal spot" data-zone="rename">
-        <div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer</h3></div>
-        <p class="muted">Sélectionnez d’abord un poste.</p>
+        <div data-slot="rename-content">
+          <div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer</h3></div>
+        </div>
+        <div class="row-actions">
+          <button class="btn primary" type="button" data-act="apply" aria-describedby="rename-hint" disabled>${icon('sync')}Appliquer le renommage</button>
+          <span id="rename-hint" data-slot="rhint" class="muted small" role="status">Sélectionnez un poste.</span>
+        </div>
       </section>
       <section class="card span-6 reveal spot" data-zone="move">
         <div class="card-head"><span class="card-icon">${icon('folder')}</span><h3>Déplacer</h3></div>
@@ -68,9 +74,10 @@ export function render(main, ctx) {
   const isActive = () => alive && location.hash === route;
   let sites = [];
   let serviceSpec = serviceCodeSpec();
-  let sitesState = 'loading';
+  let sitesState = 'idle';
   let sitesError = '';
   let sitesLoading = false;
+  let inspecting = '';
   let current = null;        // computer.inspect payload
   let renamePreview = null;  // names.preview payload for the rename flow
   let busy = false;
@@ -79,11 +86,12 @@ export function render(main, ctx) {
 
   const results = main.querySelector('[data-zone="results"]');
   const identity = main.querySelector('[data-zone="identity"]');
-  const renameZone = main.querySelector('[data-zone="rename"]');
+  const renameZone = main.querySelector('[data-slot="rename-content"]');
+  const apply = main.querySelector('[data-act="apply"]');
+  const rhint = main.querySelector('[data-slot="rhint"]');
   const moveZone = main.querySelector('[data-zone="move"]');
   const receiptZone = main.querySelector('[data-zone="receipt"]');
-  const capRename = ctx.capability('rename');
-  const capMove = ctx.capability('move');
+  let writeAvailabilityRefresh = null;
 
   function addReceipt(r) {
     const line = receiptZone.querySelector('p');
@@ -126,7 +134,7 @@ export function render(main, ctx) {
     }
     results.innerHTML = '';
     // The join capability only says that joining is allowed; membership comes from Windows, never from that capability.
-    if (localJoined === false) { selectionToken++; renameToken++; current = null; renamePreview = null; paintLocalAbsent(); return; }
+    if (localJoined === false) { inspecting = ''; selectionToken++; renameToken++; current = null; renamePreview = null; paintLocalAbsent(); return; }
     select(localName);
   }
 
@@ -134,14 +142,23 @@ export function render(main, ctx) {
   // a member PC whose name the directory does not know (account deleted or renamed) is checked in AD, never joined again.
   function paintLocalAbsent() {
     const member = localJoined === true;
+    resetRenameAction(member ? 'Le compte du poste doit être retrouvé dans l’annuaire.' : 'La jonction au domaine permet de choisir le nom de ce poste.');
     identity.innerHTML = `<div class="card-head"><span class="card-icon">${icon('shield')}</span><h3>Identité lue</h3></div>
       ${member ? `<p class="muted" role="alert">${icon('alert')} Ce poste est membre d’un domaine, mais l’annuaire ne connaît pas le nom ${esc(localName)} : son compte a pu être supprimé ou renommé. Vérifiez-le dans l’AD ; ne rejoignez pas ce poste de nouveau.</p>`
         : `<p class="muted" role="status">${localJoined === false ? 'Ce poste n’est pas membre du domaine' : 'Ce poste n’est pas encore dans l’annuaire du domaine'} : utilisez « Ajouter ce PC au domaine ».</p>`}`;
-    renameZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer</h3></div><p class="muted">${member ? 'Lecture impossible.' : 'Disponible une fois ce poste dans l’annuaire.'}</p>`;
+    renameZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer</h3></div><p class="muted">${member ? 'Lecture impossible.' : '<a href="#/ajouter">Ajouter ce PC au domaine</a>'}</p>`;
     paintMove();
   }
 
+  function resetRenameAction(reason) {
+    apply.disabled = true;
+    apply.onclick = null;
+    rhint.textContent = reason;
+  }
+
   function clearSelection(message) {
+    resetRenameAction(message);
+    inspecting = '';
     selectionToken++;
     renameToken++;
     current = null;
@@ -154,23 +171,41 @@ export function render(main, ctx) {
   // ---------- search ----------
 
   const searchHost = main.querySelector('[data-form="search"]');
-  searchHost.innerHTML = field({ name: 'query', label: 'Nom ou fragment', type: 'search', required: true, mono: true });
+  searchHost.innerHTML = field({ name: 'query', label: 'Nom ou fragment', type: 'search', required: true, mono: true })
+    + '<div class="row-actions"><button class="btn" type="submit">' + icon('search') + 'Rechercher le poste</button></div>';
+  let lastQuery = '';
   const searchForm = createForm(searchHost, {
-    onChange: () => { searchSequence++; results.innerHTML = ''; },
+    onChange: ({ query }) => {
+      if (query === lastQuery) return;
+      lastQuery = query;
+      searchSequence++;
+      results.replaceChildren();
+      if (!busy) clearSelection('Recherchez le poste à modifier.');
+    },
     onSubmit: async (values) => {
-      if (!isActive()) return;
+      if (!isActive() || busy) return;
+      clearSelection('Recherche du poste…');
       const request = ++searchSequence;
       results.innerHTML = '<p class="muted" aria-busy="true">Recherche…</p>';
       try {
         const { items, complete } = await ctx.call('directory.search', { query: values.query, limit: 25 });
         if (!isActive() || request !== searchSequence) return;
-        if (!items?.length) { results.innerHTML = '<p class="muted">Aucun poste trouvé pour cette recherche.</p>'; return; }
+        if (!items?.length) {
+          clearSelection('Aucun poste trouvé pour cette recherche.');
+          results.innerHTML = '<p class="muted">Aucun poste trouvé pour cette recherche.</p>'; return;
+        }
         results.innerHTML = `<ul class="result-list">${items.map((c) => `<li><button class="btn ghost sm" type="button" data-pick="${esc(c.name)}">
           ${icon('monitor')}<span class="mono">${esc(c.name)}</span><span class="muted small">${esc(c.site)} · ${esc(c.service)}</span></button></li>`).join('')}</ul>
           ${complete === false ? '<p class="muted small">Résultats tronqués : précisez la recherche.</p>' : ''}`;
-        results.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => select(b.dataset.pick)));
+        results.querySelectorAll('[data-pick]').forEach((button) => button.addEventListener('click', () => {
+          if (!same(inspecting, button.dataset.pick) && (!same(current?.name, button.dataset.pick) || ctx.session()?.retryWriteAvailability === true))
+            select(button.dataset.pick);
+        }));
+        if (complete === true && items.length === 1 && same(items[0].name, values.query)) select(items[0].name);
+        else clearSelection('Sélectionnez le poste à modifier dans les résultats.');
       } catch (err) {
         if (!isActive() || request !== searchSequence) return;
+        clearSelection(errorText(err));
         results.innerHTML = `<p class="muted" role="alert">${esc(errorText(err))}</p>`;
       }
     },
@@ -185,18 +220,29 @@ export function render(main, ctx) {
 
   // ---------- identity ----------
 
-  async function select(name) {
+  async function select(name, previewOnSelection = true) {
     if (busy) return;
     const selected = ++selectionToken;
+    inspecting = name;
     renameToken++;
     current = null;
-    renameZone.innerHTML = '<p class="muted">Lecture du poste sélectionné…</p>';
+    resetRenameAction('Lecture de l’identité du poste…');
+    renameZone.innerHTML = '<div class="card-head"><h3>Renommer</h3></div>';
     paintMove();
     identity.innerHTML = '<p class="muted" aria-busy="true">Lecture du poste…</p>';
     renamePreview = null;
     try {
-      const c = await ctx.call('computer.inspect', { computer: name });
-      if (!alive || selected !== selectionToken) return;
+      const inspection = ctx.call('computer.inspect', { computer: name });
+      if (sitesState === 'idle') loadSites();
+      const c = await inspection;
+      if (!isActive() || selected !== selectionToken) return;
+      if (ctx.session()?.retryWriteAvailability === true) {
+        // A successful directory read can follow a transient PowerShell startup failure.
+        // Overlapping selections share the refresh. A later selection may retry if it still failed.
+        writeAvailabilityRefresh ??= ctx.refreshSession().catch(() => {}).finally(() => { writeAvailabilityRefresh = null; });
+        await writeAvailabilityRefresh;
+        if (!isActive() || selected !== selectionToken) return;
+      }
       current = c;
       const rows = [
         ['Nom', c.name], ['DNS', c.dnsName ?? 'inconnu'], ['Site', c.site ?? 'inconnu'], ['Service', c.service ?? 'inconnu'],
@@ -207,7 +253,7 @@ export function render(main, ctx) {
         <div class="kv-grid">${rows.map(([k, v]) => `<span class="k">${esc(k)}</span><span class="v mono">${esc(v)}</span>`).join('')}</div>
         ${(c.checks ?? []).map((k) => `<p class="muted small">${esc(k.label)} — ${esc(k.detail ?? k.state)}</p>`).join('')}
         ${ctx.session()?.mode === 'live' ? `<div class="row-actions"><a class="btn" href="#/attributs?computer=${encodeURIComponent(c.name)}">${icon('file')}Lire les attributs AD</a></div>` : ''}`;
-      buildRenameForm();
+      buildRenameForm(previewOnSelection);
       paintMove();
       announce(`Poste sélectionné : ${c.name}.`);
     } catch (err) {
@@ -216,8 +262,13 @@ export function render(main, ctx) {
       if (target === 'local' && name === localName && err?.code === 'computer.missing') { paintLocalAbsent(); return; }
       identity.innerHTML = `<div class="card-head"><span class="card-icon">${icon('shield')}</span><h3>Identité lue</h3></div>
         <p class="muted" role="alert">${icon('alert')} ${esc(errorText(err))}</p>`;
-      renameZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer</h3></div><p class="muted">Lecture impossible.</p>`;
+      resetRenameAction(errorText(err));
+      renameZone.innerHTML = `<div class="card-head"><h3>Renommer</h3></div>
+        <button class="btn" type="button" data-retry-inspect>${icon('refresh')}Relire le poste</button>`;
+      renameZone.querySelector('[data-retry-inspect]').addEventListener('click', () => select(name));
       paintMove();
+    } finally {
+      if (selected === selectionToken) inspecting = '';
     }
   }
 
@@ -256,22 +307,23 @@ export function render(main, ctx) {
     return true;
   }
 
-  function buildRenameForm() {
+  function buildRenameForm(previewOnSelection = true) {
     if (!current) return;
-    if (waitForSites(renameZone, `Renommer ${current.name}`)) return;
+    if (waitForSites(renameZone, `Renommer ${current.name}`)) {
+      resetRenameAction(renameZone.querySelector('p').textContent);
+      return;
+    }
     const target = current;
     const selected = selectionToken;
+    const capRename = ctx.capability('rename');
     const blocked = readOnlyReason(target) || (!capRename.enabled && capRename.reason);
     let servicesToken = 0;
     let previewValues = null;
+    let pendingToken = null;
     const site = sourceSite(current);
     renameZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('sync')}</span><h3>Renommer ${esc(current.name)}</h3></div>
       <form class="k-form" novalidate data-form="rename"></form>
-      <div data-zone="rpreview" aria-live="polite"><p class="muted">Aucun aperçu : renommage désactivé.</p></div>
-      <div class="row-actions">
-        <button class="btn primary" type="button" data-act="apply" disabled>${icon('sync')}Appliquer le renommage</button>
-        <span data-slot="rhint" class="muted small">Calculez d’abord un nom libre.</span>
-      </div>`;
+      <div data-zone="rpreview" aria-live="polite"></div>`;
     const host = renameZone.querySelector('[data-form="rename"]');
     host.innerHTML = [
       field({ name: 'type', label: 'Type', type: 'radio', options: TYPES, value: guessType(current), required: true, width: 'full' }),
@@ -280,7 +332,7 @@ export function render(main, ctx) {
         hint: 'Suggestions AD disponibles ; vous pouvez aussi saisir un nouveau code.', width: 'half' }),
       '<div class="row-actions"><button class="btn" type="submit">' + icon('sparkles') + 'Calculer le nom libre</button></div>',
     ].join('');
-    const form = createForm(host, { onSubmit: (values) => computeRename(values) });
+    const form = createForm(host, { onSubmit: (values) => { if (!busy) return computeRename(values); } });
     const serviceInput = host.querySelector('[name="service"]');
     const serviceList = document.createElement('datalist');
     serviceList.id = 'pesto-service-suggestions-' + selected;
@@ -295,26 +347,25 @@ export function render(main, ctx) {
       }
       // Editing a free-form code invalidates the previous preview immediately, not on blur.
       renameToken++; renamePreview = null; previewValues = null; paintPreview();
-      if (serviceInput.value.trim().length === serviceSpec.maxLength && form.validate()) computeRename(form.values());
+      previewIfReady();
     });
     const rpreview = renameZone.querySelector('[data-zone="rpreview"]');
-    const apply = renameZone.querySelector('[data-act="apply"]');
-    const rhint = renameZone.querySelector('[data-slot="rhint"]');
 
-    async function loadServices(calculate = false) {
+    async function loadServices(withPreview = false) {
       const services = ++servicesToken;
-      const previewToken = renameToken;
       const siteId = host.querySelector('[name="site"]').value;
       form.setMessage('service', null);
       if (!siteId) { serviceList.replaceChildren(); return; }
       serviceList.innerHTML = '';
+      if (withPreview) {
+        await previewIfReady();
+        if (!isActive() || selected !== selectionToken || services !== servicesToken) return;
+      }
       try {
         const { items } = await ctx.call('directory.services', { site: siteId });
         if (!alive || selected !== selectionToken || services !== servicesToken) return;
         serviceList.innerHTML = (items ?? []).map((s) => `<option value="${esc(s.code)}" label="${esc(s.name === s.code || !s.name ? s.code : s.name + ' (' + s.code + ')')}"></option>`).join('');
         if (!(items ?? []).length) form.setMessage('service', 'Aucun service connu pour ce site : saisissez le code manuellement.', 'warn');
-        // Suggestions must not replace a newer manual preview or interrupt its preparation.
-        if (calculate && previewToken === renameToken && !busy && serviceInput.value.trim() && host.isConnected) await computeRename(form.values());
       } catch (err) {
         if (!alive || selected !== selectionToken || services !== servicesToken) return;
         // La panne de suggestions ne doit pas interdire un code service saisi manuellement.
@@ -325,14 +376,24 @@ export function render(main, ctx) {
       if (!['type', 'site'].includes(e.target.name)) return;
       renameToken++; renamePreview = null; previewValues = null; paintPreview();
       if (e.target.name === 'site') loadServices(true);
-      else if (host.querySelector('[name="service"]').value) computeRename(form.values());
+      else previewIfReady();
     });
+
+    function readyToPreview(values) {
+      return !!(values.type && values.site && values.service?.length === serviceInput.maxLength && !serviceInput.validity.patternMismatch);
+    }
+
+    function previewIfReady() {
+      const values = form.values();
+      if (readyToPreview(values)) return computeRename(values);
+    }
 
     function paintPreview() {
       if (!renamePreview) {
-        rpreview.innerHTML = '<p class="muted">Aucun aperçu : renommage désactivé.</p>';
-        apply.disabled = true;
-        rhint.textContent = blocked || 'Calculez d’abord un nom libre.';
+        rpreview.replaceChildren();
+        const ready = readyToPreview(form.values());
+        apply.disabled = !ready || !capRename.enabled || !!blocked;
+        rhint.textContent = blocked || (ready ? 'Le nom libre vous sera présenté avant confirmation.' : 'Choisissez le type, le site et le service pour obtenir un nom libre.');
         return;
       }
       rpreview.innerHTML = `<div class="name-preview"><b class="name mono">${esc(renamePreview.name)}</b>
@@ -344,29 +405,36 @@ export function render(main, ctx) {
     }
 
     async function computeRename(values) {
-      if (!form.validate()) return;
+      if (pendingToken === renameToken || !readyToPreview(values)) return;
       const token = ++renameToken;
+      pendingToken = token;
       renamePreview = null; previewValues = null; apply.disabled = true;
+      rhint.textContent = blocked || 'Recherche d’un nom libre…';
       rpreview.innerHTML = '<p class="muted" aria-busy="true">Calcul en cours…</p>';
       try {
         const p = await ctx.call('names.preview', {
           type: values.type, site: values.site, service: values.service, computer: target.name,
         });
         if (!alive || token !== renameToken || selected !== selectionToken) return;
-        if (p?.complete !== true) {
+        if (!completePreview(p)) {
           rpreview.innerHTML = `<p class="muted" role="status">${icon('alert')} Lecture incomplète : le nom reste inconnu.</p>`;
+          rhint.textContent = blocked || 'Le moteur n’a pas pu confirmer un nom libre.';
           apply.disabled = true;
           return;
         }
         renamePreview = p;
         previewValues = { ...values };
         paintPreview();
+        return p;
       } catch (err) {
         if (!alive || token !== renameToken || selected !== selectionToken) return;
         paintPreview();
         rpreview.innerHTML = refusalMarkup(err);
+        apply.disabled = true;
         rhint.textContent = blocked || 'Le calcul a été refusé : consultez le motif avant de réessayer.';
         announce(`Calcul refusé : ${errorText(err)}`, { assertive: true });
+      } finally {
+        if (pendingToken === token) pendingToken = null;
       }
     }
 
@@ -375,10 +443,12 @@ export function render(main, ctx) {
       if (renamePreview) rhint.textContent = oldName + ' a été pris. Vérifiez le nouveau nom puis cliquez sur Appliquer le renommage.';
     }
 
-    apply.addEventListener('click', async () => {
-      if (!renamePreview || busy || !current || blocked || !capRename.enabled) return;
+    apply.onclick = async () => {
+      if (apply.disabled || busy || current !== target || blocked || !capRename.enabled) return;
       const values = form.values();
-      if (selected !== selectionToken || current !== target || !previewValues || ['type', 'site', 'service'].some((key) => values[key] !== previewValues[key])) {
+      if ((!previewValues || !completePreview(renamePreview)) && !(await computeRename(values))) return;
+      if (!isActive() || busy || selected !== selectionToken || current !== target) return;
+      if (!previewValues || ['type', 'site', 'service'].some((key) => values[key] !== previewValues[key])) {
         renameToken++; renamePreview = null; paintPreview(); announce('Les choix ont changé : calculez un nouvel aperçu.'); return;
       }
       const token = renameToken;
@@ -416,9 +486,13 @@ export function render(main, ctx) {
           toast(result.text, { tone: result.tone });
           renamePreview = null;
           paintPreview();
-          if (result.confirmed) { busy = false; select(outcome.receipt?.newName ?? target.name); }
+          if (result.confirmed) { busy = false; select(outcome.receipt?.newName ?? target.name, false); }
           else requireFreshInspection(result.text);
           paintMove();
+        } else if (outcome.reason === 'cancelled' && selected === selectionToken && token === renameToken) {
+          // Preparation consumed the preview. The next click obtains a fresh name and asks for confirmation again.
+          previewValues = null;
+          rhint.textContent = 'Renommage annulé. Le prochain clic actualisera le nom avant confirmation.';
         } else if (outcome.reason === 'collision' && outcome.error?.code === 'name.taken') {
           if (selected === selectionToken && token === renameToken && current === target)
             await replaceTakenPreview(values, oldName);
@@ -442,10 +516,12 @@ export function render(main, ctx) {
         busy = false;
         if (alive && current === target && renamePreview) apply.disabled = !capRename.enabled || !!blocked;
       }
-    });
+    };
 
     paintPreview();
-    loadServices();
+    // Native reads are serialized. Display the proposed name before starting optional service discovery.
+    if (previewOnSelection) loadServices(!blocked);
+    else serviceInput.addEventListener('focus', () => loadServices(), { once: true });
   }
 
   function guessType(c) {
@@ -459,9 +535,10 @@ export function render(main, ctx) {
 
   function requireFreshInspection(message) {
     current = null; renamePreview = null; renameToken++;
+    resetRenameAction(message);
     staleResults();
     identity.innerHTML = `<div class="card-head"><h3>État à vérifier</h3></div><p class="muted" role="status">${esc(message)}</p>`;
-    renameZone.innerHTML = '<p class="muted">Relisez le poste avant toute nouvelle demande.</p>';
+    renameZone.innerHTML = '<div class="card-head"><h3>Renommer</h3></div><p class="muted">Relisez le poste avant toute nouvelle demande.</p>';
   }
 
   // ---------- move (V1 GoMoveOnly: no prior rename required) ----------
@@ -477,6 +554,7 @@ export function render(main, ctx) {
         <p class="muted" role="status">L’identité du poste est incomplète : relisez-la avant de préparer un déplacement.</p>`;
       return;
     }
+    const capMove = ctx.capability('move');
     if (!capMove.enabled) {
       moveZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('folder')}</span><h3>Déplacer ${esc(current.name)}</h3></div>
         <p class="muted" role="status">${esc(readOnlyReason(current) || capMove.reason)}</p>`;
@@ -533,7 +611,7 @@ export function render(main, ctx) {
           addReceipt(outcome.receipt);
           const result = receiptFeedback(outcome.receipt);
           toast(result.text, { tone: result.tone });
-          if (result.confirmed) { busy = false; select(target.name); }
+          if (result.confirmed) { busy = false; select(target.name, false); }
           else { requireFreshInspection(result.text); paintMove(); }
         } else if (outcome.reason !== 'cancelled') {
           moveZone.insertAdjacentHTML('beforeend',
@@ -583,7 +661,6 @@ export function render(main, ctx) {
     } },
   ]);
 
-  loadSites();
   applyTarget();
   return () => { alive = false; ctx.setScreenCommands([]); stops.forEach((stop) => stop()); };
 }

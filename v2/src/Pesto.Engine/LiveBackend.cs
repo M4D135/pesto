@@ -700,7 +700,7 @@ internal sealed partial class LiveBackend(string? v1InstallationPath, IDirectory
         public required int AvailableCount { get; init; }
         /// <summary>Poste visé par un aperçu de renommage ; null pour une jonction. Lie le plan à ce poste et à lui seul.</summary>
         public string? Computer { get; init; }
-        public Guid? ComputerGuid { get; init; }
+        public required Guid? ComputerGuid { get; init; }
         public SharedNameReservationProof? NameReservation { get; init; }
         public PrecreatedJoinAccount? PrecreatedJoin { get; init; }
         /// <summary>Consommation unique : un aperçu ne fonde qu'un seul plan, jamais deux.</summary>

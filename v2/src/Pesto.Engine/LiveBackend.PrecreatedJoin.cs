@@ -63,7 +63,7 @@ internal sealed partial class LiveBackend
         {
             PreviewId = "precreated-preview-" + Guid.NewGuid().ToString("N"), Name = name, Ou = observed.Ou, Key = key,
             CollectedAt = now, ExpiresAt = now.AddMinutes(PreviewMinutes), AvailableCount = 0, Computer = null,
-            PrecreatedJoin = account
+            ComputerGuid = null, PrecreatedJoin = account
         };
         previews[preview.PreviewId] = preview; latestByKey[key] = preview;
         return Resp.Obj(("previewId", preview.PreviewId), ("name", name), ("ou", observed.Ou),

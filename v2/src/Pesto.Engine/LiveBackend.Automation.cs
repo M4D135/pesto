@@ -104,7 +104,7 @@ internal sealed partial class LiveBackend : IPestoAutomationBackend
                     var lease = execution is null ? null : ReservePreviewName(read, policy, newName, id);
                     preview = new() { PreviewId = id, Name = newName, Ou = targetOu, Key = id,
                         CollectedAt = clock.GetUtcNow(), ExpiresAt = ExpiresWithNameLease(clock.GetUtcNow().AddMinutes(PreviewMinutes), lease),
-                        AvailableCount = 1, Computer = options.Action == "join" ? null : computer, NameReservation = lease };
+                        AvailableCount = 1, Computer = source?.Name, ComputerGuid = source is null ? null : Guid.Parse(source.Guid!), NameReservation = lease };
                     previews.Add(id, preview); latestByKey.Add(id, preview);
                 }
                 var arguments = new Dictionary<string, string> { ["kind"] = options.Action, ["computer"] = computer, ["targetOU"] = targetOu, ["newName"] = newName };

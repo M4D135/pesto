@@ -162,7 +162,7 @@ public sealed partial class PowerShellMutationGateway : IMutationRestart, IRecei
             return process.ExitCode switch
             {
                 0 => new("accepted", "Windows a accepté la demande explicite de redémarrage ; son effet reste à vérifier après boot. Le résultat du reçu métier est conservé."),
-                96 => new("refused", "Identité ou boot non conforme : le worker n’a pas appelé Restart-Computer."),
+                96 => new("refused", "Ce poste ne correspond plus à ce qui a été vérifié (identifiant Windows, nom, démarrage ou domaine) : Windows n’a reçu aucune demande. Redémarrez-le depuis Windows pour terminer l’opération."),
                 _ => new("uncertain", "Le worker n’a pas confirmé l’acceptation : aucun succès de redémarrage déduit, aucun nouvel envoi pour ce boot."),
             };
         }

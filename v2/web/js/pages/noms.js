@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { ouMarkup } from '../directory-text.js';
 import { esc, applyVars, reveal, errorText, announce, formatDateTime } from '../ui.js';
 import { field, createForm, pill, copyButton, bindCopy } from '../kit/index.js';
+import { sitesGate } from './sites-gate.js';
 
 const TYPES = [
   { value: 'P', label: 'Portable' },
@@ -81,12 +82,13 @@ export function render(main, ctx) {
 
   const form = createForm(formHost, { onSubmit: (values) => compute(values, false) });
 
-  // A failed read must not leave « Chargement… » forever: both lists say « Indisponible » and a retry is offered,
-  // as on Un poste. The token drops a slower earlier attempt.
+  // A failed read must not leave « Chargement… » forever: both lists say « Indisponible », the reason stays on screen
+  // and a retry is offered, as on Un poste. The token drops a slower earlier attempt.
+  const gate = sitesGate(formHost, () => loadSites());
   async function loadSites() {
     const token = ++sitesToken;
     servicesToken++;
-    formHost.querySelector('[data-zone="sites-retry"]')?.remove();
+    gate.clear();
     formHost.querySelector('[name="site"]').innerHTML = '<option value="">Chargement des sites…</option>';
     formHost.querySelector('[name="service"]').innerHTML = '<option value="">Chargement des services…</option>';
     form.setMessage('site', null);
@@ -106,16 +108,9 @@ export function render(main, ctx) {
       if (!alive || token !== sitesToken) return;
       formHost.querySelector('[name="site"]').innerHTML = '<option value="">Indisponible</option>';
       formHost.querySelector('[name="service"]').innerHTML = '<option value="">Indisponible</option>';
-      form.setMessage('site', errorText(err), 'error');
-      formHost.querySelector('[type="submit"]').parentElement.insertAdjacentHTML('beforebegin',
-        '<div class="row-actions" data-zone="sites-retry"><button class="btn" type="button" data-retry-sites>' + icon('refresh') + 'Réessayer le chargement des sites</button></div>');
+      gate.fail(errorText(err));
     }
   }
-  formHost.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-retry-sites]')) return;
-    formHost.querySelector('[name="site"]').focus(); // the button is removed: keep the keyboard focus in the form
-    loadSites();
-  });
 
   async function loadServices(calculate = false) {
     const services = ++servicesToken;
@@ -150,7 +145,7 @@ export function render(main, ctx) {
   });
 
   async function compute(values, alternative) {
-    if (!form.validate()) return;
+    if (gate.failed || !form.validate()) return;
     const my = ++latest;
     lastArgs = { type: values.type, site: values.site, service: values.service, computer: values.computer || undefined, alternative };
     state.replaceChildren();

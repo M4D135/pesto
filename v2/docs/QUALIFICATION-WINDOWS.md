@@ -236,6 +236,8 @@ Les preuves Windows distantes doivent être comparées au poste effectivement ci
 
 Le redémarrage réel se teste seulement depuis son plan distinct après confirmation du nom courant. Conserver la demande durable et prouver qu’un résultat accepté n’acquitte pas le reçu métier ; une seconde demande sur le même boot doit être refusée. La réconciliation après le nouveau boot doit comparer toutes les identités. L’acquittement motivé se teste séparément : reçu original inchangé, événement lié au hash exact, auteur/date/motif restitués après fermeture, absence de worker/tâche encore active et libération des seuls verrous possédés après persistance. Un compte précréé doit rester le même GUID/OU tout au long du parcours, sans création implicite ni assouplissement des droits Netjoin.
 
+Constat sur un poste réel le 3 décembre 2026 (version antérieure à la 2.1.4) : juste après une jonction avec nouveau nom, les deux demandes de redémarrage ont été refusées avant tout appel à Windows. La preuve du plan portait déjà le nouveau nom comme nom actif, alors que le processus gardait dans son environnement le nom d’ouverture de session ; le worker local comparait ce nom d’environnement et le nom WMI au nom actif. Depuis la 2.1.4, le worker relit seulement ce que le plan a prouvé : MachineGuid, noms actif et configuré du registre, boot et état de domaine. Preuve disponible : décision du worker exécutée par Windows PowerShell 5.1 avec doublures (`ReceiptRestartTests`). Le redémarrage réel d’un poste après jonction reste à constater sur un poste.
+
 ### Ports attributs, ODJ et CLI
 
 Ces contrôles utilisent le même canari autorisé et une configuration dédiée, après observation de son état initial. Ils ne sont pas considérés passés par les fixtures ou le parseur PS5.1.

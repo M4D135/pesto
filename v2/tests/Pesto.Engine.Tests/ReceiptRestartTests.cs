@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text;
 using Pesto.Engine.Live;
@@ -170,6 +173,78 @@ internal sealed class ReceiptRestartTests
         foreach (var forbidden in new[] { "-Force", "Rename-Computer", "Add-Computer", "Move-ADObject", "/leave", "LastBootUpTime", "-Repair" })
             Check.False(script.Contains(forbidden, StringComparison.OrdinalIgnoreCase), "Forbidden implicit side effect: " + forbidden);
         Check.True(script.IndexOf("[Console]::In.ReadToEnd", StringComparison.Ordinal) < script.IndexOf("Restart-Computer", StringComparison.Ordinal), "Local worker waits until owned job is attached before stdin");
+        foreach (var stale in new[] { "$env:COMPUTERNAME", "$cs.Name" })
+            Check.False(script.Contains(stale, StringComparison.OrdinalIgnoreCase), "Not an identity proof, stale right after a join: " + stale);
+    }
+
+    // The worker's own decision under Windows PowerShell 5.1, with doubles for the registry, WMI, the boot event and
+    // Restart-Computer; the request arrives on stdin as in production. Real workstation, 3 December 2026: right after a
+    // join the active name already was the new one while Pesto still ran under the name of its session, and comparing
+    // the process environment refused every restart before Windows was asked.
+    [Test]
+    public void WorkerDecidesOnTheProvenIdentityNotOnTheNameTheSessionStartedUnder()
+    {
+        if (!OperatingSystem.IsWindows()) return; // The Windows campaign runs it with the production interpreter.
+        const string Old = "MININT-ABC1234", New = WindowsEvidenceFixture.NewName, Machine = WindowsEvidenceFixture.Machine;
+        var boot = new DateTimeOffset(2026, 12, 3, 7, 41, 9, TimeSpan.Zero).AddTicks(1234567);
+        RestartCommand Command(string active, bool pending = false) => new("restart-" + Guid.NewGuid().ToString("N"), "receipt-restart",
+            new string('a', 64), "plan-worker", active, New, WindowsEvidenceFixture.Domain, null, Machine, boot, true, boot.AddHours(1),
+            "join", pending, "WORKGROUP", 0, new string('b', 64));
+        Check.Equal((0, true), RunWorker(Command(New), New, New, Old, New, true, Machine, boot), "New name already active, session still under the previous name");
+        Check.Equal((0, true), RunWorker(Command(New), New, New, Old, Old, true, Machine, boot), "Same state while WMI still shows the previous name");
+        Check.Equal((0, true), RunWorker(Command(Old, pending: true), Old, New, Old, Old, false, Machine, boot), "Join still observed in its initial workgroup");
+        Check.Equal((96, false), RunWorker(Command(Old), Old, New, Old, Old, false, Machine, boot), "Workgroup without the pending-join proof");
+        Check.Equal((96, false), RunWorker(Command(New), New, New, Old, New, true, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", boot), "Another MachineGuid");
+        Check.Equal((96, false), RunWorker(Command(New), New, New, Old, New, true, Machine, boot.AddMinutes(1)), "Another boot");
+        Check.Equal((96, false), RunWorker(Command(New), "OTHER-PC", New, Old, New, true, Machine, boot), "Active name differs from the plan");
+        Check.Equal((96, false), RunWorker(Command(New), New, "OTHER-PC", Old, New, true, Machine, boot), "Configured name differs from the plan");
+    }
+
+    private static (int Code, bool Restarted) RunWorker(RestartCommand command, string active, string configured, string session,
+        string wmi, bool joined, string machine, DateTimeOffset started)
+    {
+        ReceiptRestartRules.ValidateCommand(command);
+        var marker = Path.Combine(Path.GetTempPath(), "pesto-restart-worker-" + Guid.NewGuid().ToString("N") + ".marker");
+        static string Q(string value) => "'" + value.Replace("'", "''") + "'";
+        var doubles = string.Join("\n",
+            "function Get-ItemProperty{param($LiteralPath,$Name,$ErrorAction)",
+            "  if($LiteralPath -like '*Cryptography'){return [pscustomobject]@{MachineGuid=" + Q(machine) + "}}",
+            "  if($LiteralPath -like '*ActiveComputerName'){return [pscustomobject]@{ComputerName=" + Q(active) + "}}",
+            "  return [pscustomobject]@{ComputerName=" + Q(configured) + "}}",
+            "function Get-CimInstance{param($ClassName,$ErrorAction) [pscustomobject]@{Name=" + Q(wmi) + ";PartOfDomain=$" + (joined ? "true" : "false")
+                + ";Domain=" + Q(joined ? command.Domain : "WORKGROUP") + ";DomainRole=" + (joined ? "1" : "0") + "}}",
+            "function Get-PestoStableBootUtc{" + Q(started.UtcDateTime.ToString("o", CultureInfo.InvariantCulture)) + "}",
+            "function Restart-Computer{param($ErrorAction) Set-Content -LiteralPath " + Q(marker) + " -Value 'restart'}",
+            "$env:COMPUTERNAME=" + Q(session), "");
+        var source = ReceiptRestartScript.LocalSource;
+        var at = source.IndexOf("$j=[Console]::In.ReadToEnd()", StringComparison.Ordinal);
+        Check.True(at > 0, "Doubles follow the real boot reader and precede the request");
+        var script = source[..at] + doubles + source[at..];
+        // A function wins over the cmdlet of the same name: the fixture can never reach the real Restart-Computer.
+        Check.True(script.IndexOf("function Restart-Computer{", StringComparison.Ordinal) < script.IndexOf("Restart-Computer -ErrorAction Stop", StringComparison.Ordinal),
+            "Restart-Computer is a double before the worker body");
+        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "System32", "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false),
+        };
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
+            Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) }) start.ArgumentList.Add(argument);
+        try
+        {
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Windows PowerShell did not start.");
+            var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync();
+            process.StandardInput.Write(JsonSerializer.Serialize(command)); process.StandardInput.Close();
+            if (!process.WaitForExit(60000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw new InvalidOperationException("The worker fixture did not end.");
+            }
+            _ = output.GetAwaiter().GetResult(); _ = errors.GetAwaiter().GetResult();
+            return (process.ExitCode, File.Exists(marker));
+        }
+        finally { if (File.Exists(marker)) File.Delete(marker); }
     }
 
     [Test]

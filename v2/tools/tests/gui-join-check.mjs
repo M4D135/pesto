@@ -75,7 +75,9 @@ try {
       const host = page.locator(`form[data-form="${form}"]`);
       const site = host.locator('[name="site"]'), service = host.locator('[name="service"]');
       const retry = host.locator('[data-retry-sites]');
-      await check(`${id} : échec de lecture des sites, contrôle service cohérent et bouton Réessayer`, async () => {
+      const reason = host.locator('[data-zone="sites-retry"] [role="alert"]');
+      const submit = host.locator('[type="submit"]');
+      await check(`${id} : échec de lecture des sites, raison affichée, champs grisés et bouton Réessayer`, async () => {
         await retry.waitFor();
         assert.deepEqual(await optionTexts(site), ['Indisponible']);
         assert.equal(await service.inputValue(), '');
@@ -84,17 +86,29 @@ try {
           assert.equal(await service.getAttribute('type'), 'text');
           assert.equal(await host.locator('[name="service"] + datalist option').count(), 0);
         }
-        assert.equal(await service.isEnabled(), true);
+        assert.deepEqual([await site.isDisabled(), await service.isDisabled(), await submit.isDisabled()], [true, true, true]);
         assert.equal(await retry.getAttribute('type'), 'button');
         assert.match(await retry.innerText(), /Réessayer le chargement des sites/);
-        assert.match(await host.locator('.k-field[data-name="site"] .k-msg').innerText(), /annuaire indisponible/);
+        assert.match(await reason.innerText(), /Les sites n’ont pas pu être chargés : .*annuaire indisponible/);
+      });
+      // Seen on a real workstation: the reason was a field message, replaced by « Ce champ est obligatoire. » as soon
+      // as the technician clicked in the form or asked for a name, so nothing said why the list was empty.
+      await check(`${id} : la raison reste affichée, sans « Ce champ est obligatoire » sur des listes vides`, async () => {
+        await host.locator('[name="type"][value="S"]').check();
+        await host.evaluate((element) => element.requestSubmit()); // what the command palette does
+        await page.locator('h1').click();
+        assert.match(await reason.innerText(), /annuaire indisponible/);
+        assert.equal(await host.locator('.k-msg:visible').count(), 1, 'un seul message : la raison de l’échec');
+        assert.equal(await host.getByText('Ce champ est obligatoire.').count(), 0);
+        assert.equal(await page.locator('[aria-busy="true"]').count(), 0, 'aucun calcul lancé sans site');
       });
       await check(`${id} : Réessayer relit les sites et services, sans quitter l’écran`, async () => {
         await sim('demo.scenario', { id: 'standard', confirmed: true });
         await retry.click();
         await page.waitForFunction((f) => document.querySelector(`form[data-form="${f}"] [name="service"]`)?.value === 'INF', form);
         assert.deepEqual(await optionTexts(site), ['Paris (PA)', 'Lyon (LY)']);
-        assert.equal(await host.locator('[data-retry-sites]').count(), 0);
+        assert.equal(await host.locator('[data-zone="sites-retry"]').count(), 0);
+        assert.deepEqual([await site.isDisabled(), await service.isDisabled(), await submit.isDisabled()], [false, false, false]);
         assert.equal(await host.locator('.k-field[data-name="site"] .k-msg').isHidden(), true);
         assert.equal(await page.evaluate((f) => document.activeElement === document.querySelector(`form[data-form="${f}"] [name="site"]`), form), true);
       });

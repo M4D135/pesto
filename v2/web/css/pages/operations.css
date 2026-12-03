@@ -60,6 +60,10 @@
 .operator-page .k-control, .operator-page .k-select { min-width: 0; }
 .operator-page .k-form { gap: var(--s3); }
 .operator-page .k-form > .row-actions { margin-top: 0; }
+/* Failed site read: the reason and its retry button take the full width of the form. */
+.operator-page .k-form > .sites-retry { grid-column: 1 / -1; display: grid; gap: var(--s2); }
+.operator-page .k-form > .sites-retry .k-msg { margin: 0; overflow-wrap: anywhere; }
+.operator-page .k-form > .sites-retry .row-actions { margin-top: 0; }
 .operator-page .name-preview { margin: 0; min-width: 0; }
 .operator-page .name-preview .name { font-size: clamp(1.2rem, 3cqi, 1.65rem); line-height: 1.15; }
 .operator-page .name-preview .row-actions,

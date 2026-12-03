@@ -89,6 +89,10 @@ internal static class NativeMonitor
                 "The owned helper no longer has the installed base executable hash; no process may be stopped.");
         }
 
+        // Once its result dialog is closed, the helper exits by itself, sometimes between two reads of the loop below. The
+        // exit checks (journal, dialog, exit code) then decide; a live process that is not this helper still fails.
+        bool HelperRuns() => Suite.StillRuns(process, () => ValidateIdentity(process, launch, startTicks));
+
         bool HasHealth(IEnumerable<OwnedProcess> owned) => owned.Any(p => p.ParentId == process.Id
             && string.Equals(p.Executable, Path.Combine(installation, "Pesto.exe"), StringComparison.OrdinalIgnoreCase));
         bool HasBrowser(IEnumerable<OwnedProcess> owned) => owned.Any(p => Path.GetFileName(p.Executable).Equals("msedgewebview2.exe", StringComparison.OrdinalIgnoreCase)
@@ -113,7 +117,7 @@ internal static class NativeMonitor
                         "The base helper showed no identifiable refusal within 60 seconds.");
                     if (!exited)
                     {
-                        ValidateIdentity(process, launch, startTicks);
+                        if (!HelperRuns()) continue;
                         if (TryObserveDescendants(out var owned) && (HasHealth(owned) || HasBrowser(owned)))
                         {
                             observation["healthChildObserved"] = HasHealth(owned);
@@ -124,7 +128,7 @@ internal static class NativeMonitor
                 }
                 if (!exited)
                 {
-                    ValidateIdentity(process, launch, startTicks);
+                    if (!HelperRuns()) continue;
                     if (HasOwnedDialog(process))
                     {
                         if (terminalWait is null)

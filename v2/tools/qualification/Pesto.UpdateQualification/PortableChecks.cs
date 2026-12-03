@@ -37,6 +37,18 @@ internal static class PortableChecks
                     && !Suite.IsEvergreenBrowser(Path.Combine(evergreenRoot, "Microsoft", "EdgeWebView", "ApplicationX", "msedgewebview2.exe")),
                     "Only the exact Evergreen browser image is admitted outside the case."); count++;
             }
+            // A helper whose dialog was closed may exit while its identity is being read: an exit, never another process.
+            using (var child = WaitingChild())
+            {
+                Suite.Require(Suite.StillRuns(child, () => Suite.Require(!child.HasExited, "Ended early.")), "A validated live process runs."); count++;
+                Reject(() => Suite.StillRuns(child, () => throw new InvalidOperationException("Another identity."))); count++;
+                Suite.Require(!child.HasExited && !Suite.StillRuns(child, () =>
+                {
+                    child.StandardInput.Close(); // Its normal exit starts inside the validation.
+                    throw new InvalidOperationException("Identity unreadable.");
+                }), "An exit during the validation is an exit."); count++;
+                Suite.Require(!Suite.StillRuns(child, () => Suite.Require(!child.HasExited, "Ended before.")), "An exit before the validation is an exit."); count++;
+            }
             foreach (var channel in new[] { "PROD", "DEV" })
             {
                 var source = Path.Combine(sources, channel, "base"); var candidate = Path.Combine(sources, channel, "candidate");
@@ -197,6 +209,13 @@ internal static class PortableChecks
             if (Directory.Exists(sources)) Directory.Delete(sources, true);
         }
     }
+
+    /// <summary>A small system process that lives until its standard input is closed, then ends normally.</summary>
+    private static Process WaitingChild() => Process.Start(new ProcessStartInfo(
+        OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "sort.exe") : "/bin/cat")
+    {
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+    }) ?? throw new InvalidOperationException("The waiting fixture process did not start.");
 
     private static void Reject(Action operation)
     {

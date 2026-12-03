@@ -386,6 +386,19 @@ internal static class Suite
     internal static T Read<T>(string path) => ReadSharedObject(path).Deserialize<T>(Json) ?? throw new InvalidOperationException("Missing qualification record.");
     internal static void Save<T>(string path, T value) => UpdatePackage.WriteAtomic(path, JsonSerializer.Serialize(value, Json));
     internal static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    /// <summary>
+    /// Validates a watched process, or reports that it ended: a process may exit by itself while its identity is being read.
+    /// A process still alive after a failed validation keeps that failure.
+    /// </summary>
+    internal static bool StillRuns(Process process, Action validate)
+    {
+        try { validate(); return true; }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            if (!process.WaitForExit(2000)) throw;
+            return false;
+        }
+    }
     internal static string Text(JsonObject value, string name) => value[name]?.GetValue<string>() ?? "";
     internal static bool Boolean(JsonObject value, string name) => value[name]?.GetValue<bool>() == true;
     internal static bool Within(string path, string parent) => Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);

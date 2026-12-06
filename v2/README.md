@@ -1,5 +1,7 @@
 # Pesto V2 — développement autonome
 
+**6 décembre 2026 : version 2.1.5 préparée, publication à venir.** Elle détaille les refus de renommage distant et renforce la lecture des identités Windows/AD. Voir la [note préparatoire 2.1.5](docs/RELEASE-v2.1.5.md). La dernière release publiée reste la [2.1.4](https://github.com/M4D135/pesto/releases/tag/v2.1.4).
+
 Pesto V2 reprend l’interface et la séparation hôte/pont/moteur de Domenia V2, avec les parcours métier de Pesto. Le code courant se trouve sous `v2/`, sur `master`. Les releases et les packs V1 restent indépendants.
 
 ## Utilisation

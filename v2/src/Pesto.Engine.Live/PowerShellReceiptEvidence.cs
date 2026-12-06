@@ -132,6 +132,7 @@ internal static class PowerShellReceiptEvidence
     public static string ConstantScript => Script;
     private static readonly string Script = BootIdentityScript.Source + """
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 $secure=$null
 $cim=$null
 $stage='windows.reply'

@@ -1,6 +1,6 @@
 # Pesto V2 — développement autonome
 
-**6 décembre 2026 : version 2.1.5 préparée, publication à venir.** Elle détaille les refus de renommage distant et renforce la lecture des identités Windows/AD. Voir la [note préparatoire 2.1.5](docs/RELEASE-v2.1.5.md). La dernière release publiée reste la [2.1.4](https://github.com/M4D135/pesto/releases/tag/v2.1.4).
+**6 décembre 2026 : Pesto 2.1.5 publié.** Il détaille les refus de renommage distant et renforce la lecture des identités Windows/AD. [Télécharger le pack LIGHT 2.1.5](https://github.com/M4D135/pesto/releases/download/v2.1.5/Pesto_V2_PRODLIGHT_2.1.5.zip) · [Corrections, preuves et empreintes](docs/RELEASE-v2.1.5.md).
 
 Pesto V2 reprend l’interface et la séparation hôte/pont/moteur de Domenia V2, avec les parcours métier de Pesto. Le code courant se trouve sous `v2/`, sur `master`. Les releases et les packs V1 restent indépendants.
 
@@ -28,7 +28,13 @@ Les recherches de postes et les listes de file ignorent les réponses anciennes.
 
 ## État et références
 
-**État au 3 décembre 2026 : release publiée [v2.1.4](https://github.com/M4D135/pesto/releases/tag/v2.1.4), source `cc94757a13b591892ef9468b201513a77e7d7565`, [campagne 47077221781](https://github.com/M4D135/pesto/actions/runs/47077221781).** Le pack publié est LIGHT. Depuis la 2.1.2, le redémarrage est proposé dès la jonction ou le renommage effectué ; la 2.1.4 corrige son refus juste après une jonction avec nouveau nom et garde affichée la raison d’un échec de lecture des sites. Depuis la 2.0.15, la page Paramètres reprend celle de Domenia 2 : bandeau d’état, rail de sections, une section à la fois et recherche de réglage ([écran Paramètres](docs/PARAMETRES.md)). Depuis la 2.0.14, la configuration par défaut s’écrit sur place, dans `wad\defaults\configuration.json` de l’installation, sans fabriquer de pack personnalisé ; ce fichier reste hors de l’identité du pack et suit les mises à jour et les retours arrière. Les releases antérieures ont été retirées de GitHub, les dernières (2.0.15 à 2.1.3) le 3 décembre : seule la 2.1.4 est publiée. Les corrections ultérieures présentes dans `master` sont des changements de source ; elles ne constituent pas une nouvelle release. La liste des sites/services du domaine réel, le redémarrage d’un poste après jonction et le démarrage sans Evergreen sur le Socle restent à qualifier sur le binaire exact.
+**État au 6 décembre 2026 : dernière release publiée [v2.1.5](https://github.com/M4D135/pesto/releases/tag/v2.1.5), source `c6eaad6447b95cac1cc3529bf8cd037321cfb501`, [campagne 47593185890, tentative 1](https://github.com/M4D135/pesto/actions/runs/47593185890/attempts/1).** Les deux jobs Windows et publication ont réussi. Les quatre fichiers publiés ont été téléchargés et vérifiés ; la [note de livraison](docs/RELEASE-v2.1.5.md) donne les résultats, les liens et les SHA-256. Le pack reste LIGHT. Cette version expose la cause précise des refus de renommage distant, fiabilise la lecture UTF-8 des identités et conserve les contrôles bloquants lorsque la tâche ou son nettoyage restent incertains.
+
+La précédente release [v2.1.4](https://github.com/M4D135/pesto/releases/tag/v2.1.4), publiée le 3 décembre 2026 depuis `cc94757a13b591892ef9468b201513a77e7d7565` ([campagne 47077221781](https://github.com/M4D135/pesto/actions/runs/47077221781)), corrigeait le refus du redémarrage juste après une jonction avec nouveau nom et gardait affichée la raison d’un échec de lecture des sites. Depuis la 2.1.2, le redémarrage est proposé dès la jonction ou le renommage effectué.
+
+Depuis la 2.0.15, la page Paramètres reprend celle de Domenia 2 : bandeau d’état, rail de sections, une section à la fois et recherche de réglage ([écran Paramètres](docs/PARAMETRES.md)). Depuis la 2.0.14, la configuration par défaut s’écrit sur place, dans `wad\defaults\configuration.json` de l’installation, sans fabriquer de pack personnalisé ; ce fichier reste hors de l’identité du pack et suit les mises à jour et les retours arrière.
+
+Les contrôles automatiques de cette livraison ne qualifient pas un renommage réel dans le domaine, les accès COM/SMB du parc ou l’enrôlement Entra. La liste des sites/services du domaine réel, le redémarrage d’un poste après jonction et le démarrage sans Evergreen sur le Socle restent à qualifier sur le binaire exact.
 
 ### Archives de livraison antérieures à la recréation du dépôt
 

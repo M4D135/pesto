@@ -1,6 +1,14 @@
 # Contrat du pont Pesto V2
 
-Le transport local reprend le modèle Domenia : requête `{id,op,args}`, résultat `{id,kind:"result",op,data}`, erreur `{id,kind:"error",op,error:{code,message}}`. `Pesto.Core.IPestoBackend.InvokeAsync` est le contrat moteur. `BridgeDispatcher` est l’autorité du schéma : propriétés inconnues/répétées refusées, message limité à 1 Mio, profondeur 24, identifiants bornés, concurrence bornée, aucune commande/script ni objet hôte arbitraire.
+Le transport local reprend le modèle Domenia : requête `{id,op,args}`, résultat `{id,kind:"result",op,data}`, erreur `{id,kind:"error",op,error:{code,message,diagnostic?}}`. `Pesto.Core.IPestoBackend.InvokeAsync` est le contrat moteur. `BridgeDispatcher` est l’autorité du schéma : propriétés inconnues/répétées refusées, message limité à 1 Mio, profondeur 24, identifiants bornés, concurrence bornée, aucune commande/script ni objet hôte arbitraire.
+
+### Détails d’un refus
+
+Le champ de réponse facultatif `error.diagnostic` décrit une erreur connue, sans changer `error.code` ni la décision du moteur. Il contient `stage` et, lorsqu’ils sont disponibles, `computer`, `nativeCode`, `taskName`, `traceId`, `guidance` et `checks:[{field,expected,observed}]`. Une valeur attendue ou observée nulle signifie « non relevé », pas une chaîne vide. `nativeCode` peut être un code Windows ou un code de sortie du lecteur fixe ; l’étape donne son contexte.
+
+Les champs sont bornés côté natif puis relus par liste fermée côté web : étape 160 caractères, poste 253, code 64, tâche 260, référence 128, conseil 1 500 ; seize contrôles au plus, libellé 160 et valeurs 2 048. La vue échappe le texte et n’interprète aucune commande, propriété supplémentaire ou balise HTML. Les messages d’exception, piles, stderr et secrets ne font pas partie de ce contrat. Les exceptions inattendues conservent le refus générique du pont, sans diagnostic brut.
+
+Le volet **Détails du diagnostic** indique les valeurs réellement comparées et l’étape de lecture en échec. La phase de préparation ou d’exécution vient du parcours UI, jamais d’une déduction à partir du code d’erreur. Une préparation refusée peut avoir lancé une tâche de lecture ; elle n’a pas envoyé la demande d’exécution métier. Après envoi, une réponse absente reste à vérifier dans Interventions, sans rejeu automatique. Voir [le diagnostic de renommage distant](VALIDATION-RENOMMAGE-DIAGNOSTIC-20261206.md).
 
 Un chemin externe est admis comme source explicite d’inspection d’un pack de mise à jour ou comme valeur du dossier de coordination dans un aperçu de paramètres. Enregistrer ce dernier ne le contacte pas : les API de coordination utilisent seulement la configuration active, jamais un chemin libre fourni à l’exécution. Les imports/exports et destinations personnalisées sont choisis dans des dialogues natifs. Le mode démo refuse ces opérations **avant** d’inspecter un chemin, d’ouvrir un dialogue ou de créer un client réseau. Le moteur `ApplicationServicesBackend` impose également ces gardes lors d’un appel direct sans passer par le pont.
 

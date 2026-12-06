@@ -62,6 +62,8 @@ try {
           const control = window.fixture;
           control.calls.push({ op: request.op, args: request.args });
           try {
+            if (request.op === control.operationErrorAt && control.operationError)
+              throw Object.assign(new Error(control.operationError.message), structuredClone(control.operationError));
             const { browserSimulation } = await import('/js/simulation.js');
             if (request.op === control.raceAt && !control.nameClaimed) {
               control.nameClaimed = true;
@@ -145,7 +147,7 @@ try {
               data.stopped = false; // A transport result alone must never make an unconfirmed receipt successful.
             }
             receive({ data: { id: request.id, kind: 'result', data } });
-          } catch (e) { receive({ data: { id: request.id, kind: 'error', error: { code: e.code || 'fixture', message: e.message } } }); }
+          } catch (e) { receive({ data: { id: request.id, kind: 'error', error: { code: e.code || 'fixture', message: e.message, diagnostic: e.diagnostic } } }); }
         },
       };
     }, { kind, status, options });
@@ -241,6 +243,60 @@ try {
     await dialog.locator('[data-id="confirm"]').click();
     await dialog.waitFor({ state: 'hidden' });
   };
+  for (const width of [760, 1440]) await check(`Diagnostic renommage : refus de préparation détaillé, accessible et échappé (${width}px)`, async () => {
+    const injected = '<img src=x onerror="window.diagnosticInjected=true">';
+    const page = await makePage('unposte', 'rename', 'succeeded', { viewport: { width, height: 1000 },
+      operationErrorAt: 'operation.prepare', operationError: { code: 'entra.identity', message: 'Les noms Windows ne concordent pas.',
+        diagnostic: { stage: 'identity.compare', computer: 'P111301PAINF001', nativeCode: '0x80070005',
+          taskName: '\\Pesto_WindowsProof_test', traceId: 'entra-test', guidance: 'Relisez le nom Windows, puis préparez de nouveau.',
+          checks: [{ field: 'Nom actif', expected: 'P111301PAINF001', observed: injected },
+            { field: 'OU', expected: 'OU=' + 'é'.repeat(500), observed: 'OU=' + 'à'.repeat(500) },
+            { field: 'Lecture absente', expected: '', observed: null }], secret: 'SECRET-NE-PAS-AFFICHER' } } });
+    try {
+      await selectComputer(page); await preview(page, 'rename'); await page.locator('[data-act="apply"]').click();
+      const zone = page.locator('[data-zone="rpreview"]');
+      await zone.locator('[data-diagnostic]').waitFor();
+      assert.match(await zone.locator('[role="alert"]').innerText(), /demande d’exécution n’a pas été envoyée/);
+      assert.doesNotMatch(await zone.locator('[role="alert"]').innerText(), /consultez les interventions/);
+      const summary = zone.locator('[data-diagnostic] > summary'); await summary.focus(); await summary.press('Enter');
+      assert.equal(await zone.locator('[data-diagnostic]').evaluate(node => node.open), true);
+      const text = await zone.innerText();
+      for (const expected of ['Comparaison des identités Windows et AD', '0x80070005', 'entra-test', 'Non relevé', 'Vide', injected]) assert(text.includes(expected), expected);
+      assert.equal(await zone.locator('img').count(), 0); assert.equal(await page.evaluate(() => window.diagnosticInjected), undefined);
+      assert(!text.includes('SECRET-NE-PAS-AFFICHER'));
+      assert.equal(await zone.locator('table th[scope="col"]').count(), 3);
+      assert.equal(await page.locator('[data-act="apply"]').isDisabled(), true);
+      assert.equal(await page.locator('.k-dlg').count(), 0);
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.execute').length), 0);
+      assert.equal(await zone.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+    } finally { await page.close(); }
+  });
+  await check('Diagnostic renommage : refus après envoi reste à vérifier et ne rejoue aucune opération', async () => {
+    const page = await makePage('unposte', 'rename', 'succeeded', { operationErrorAt: 'operation.execute',
+      operationError: { code: 'operation.uncertain', message: 'Résultat du renommage inconnu.',
+        diagnostic: { stage: 'windows.task.wait', guidance: 'Contrôlez la tâche et le reçu avant toute nouvelle opération.' } } });
+    try {
+      await selectComputer(page); await preview(page, 'rename'); await confirm(page, 'apply');
+      const zone = page.locator('[data-zone="rpreview"]'); await zone.locator('[data-diagnostic]').waitFor();
+      const text = await zone.locator('[role="alert"]').innerText();
+      assert.match(text, /consultez les interventions/); assert.doesNotMatch(text, /n’a pas été envoyée/);
+      await zone.locator('summary').click(); assert.match(await zone.innerText(), /Attente du résultat du diagnostic Windows/);
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.execute').length), 1);
+      assert.equal(await page.locator('[data-act="apply"]').isDisabled(), true);
+    } finally { await page.close(); }
+  });
+  await check('Diagnostic renommage : détail invalide conserve le message de refus', async () => {
+    const page = await makePage('unposte', 'rename', 'succeeded', { operationErrorAt: 'operation.prepare',
+      operationError: { code: 'entra.identity', message: 'Diagnostic Windows indisponible.',
+        diagnostic: { stage: 'identity.compare', checks: [{ field: 'Nom', observed: { html: '<script>bad()</script>' } }] } } });
+    try {
+      await selectComputer(page); await preview(page, 'rename'); await page.locator('[data-act="apply"]').click();
+      const zone = page.locator('[data-zone="rpreview"]'); await zone.locator('[role="alert"]').waitFor();
+      assert.match(await zone.innerText(), /Diagnostic Windows indisponible/);
+      assert.equal(await zone.locator('[data-diagnostic]').count(), 0);
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(c => c.op === 'operation.execute').length), 0);
+    } finally { await page.close(); }
+  });
   for (const [route, kind] of [['ajouter', 'join'], ['unposte', 'rename'], ['noms', 'preview']]) {
     await check(`${kind} : le changement de service recalcule le nom en direct sans clic ni écriture`, async () => {
       const page = await makePage(route, kind);

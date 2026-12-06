@@ -450,7 +450,7 @@ export function render(main, ctx) {
       } catch (err) {
         if (!alive || token !== renameToken || selected !== selectionToken) return;
         paintPreview();
-        rpreview.innerHTML = refusalMarkup(err);
+        rpreview.innerHTML = refusalMarkup(err, { phase: 'prepare' });
         apply.disabled = true;
         rhint.textContent = blocked || 'Le calcul a été refusé : consultez le motif avant de réessayer.';
         announce(`Calcul refusé : ${errorText(err)}`, { assertive: true });
@@ -487,6 +487,7 @@ export function render(main, ctx) {
       preparing.setAttribute('aria-busy', 'true');
       preparing.textContent = 'Vérification du poste avant confirmation. Un diagnostic temporaire peut s’y exécuter.';
       rpreview.append(preparing);
+      let phase = 'prepare';
       try {
         const plan = await ctx.call('operation.prepare', { kind, computer: target.name, previewId });
         if (!alive || selected !== selectionToken || token !== renameToken || renamePreview?.previewId !== previewId) return;
@@ -499,6 +500,7 @@ export function render(main, ctx) {
           if (!alive || selected !== selectionToken || current !== target || token !== renameToken || renamePreview?.previewId !== previewId)
             throw Object.assign(new Error('Le poste ou les choix ont changé : préparez un nouveau plan.'), { code: 'plan.contextChanged' });
           if (op === 'operation.execute') {
+            phase = 'execute';
             if (otherAction) otherAction.disabled = true;
             apply.innerHTML = `${icon('sync')}Renommage en cours…`;
             apply.setAttribute('aria-busy', 'true');
@@ -544,13 +546,13 @@ export function render(main, ctx) {
           if (selected === selectionToken && token === renameToken && current === target)
             await replaceTakenPreview(values, oldName);
         } else if (outcome.reason === 'collision') {
-          rpreview.innerHTML = refusalMarkup(outcome.error, { collision: true });
+          rpreview.innerHTML = refusalMarkup(outcome.error, { collision: true, phase });
           renamePreview = null;
           apply.disabled = true;
         } else if (outcome.reason === 'error') {
           // A transport failure or foreign receipt after execute does not prove the rename did not happen.
           if (outcome.sent) staleResults();
-          rpreview.innerHTML = refusalMarkup(outcome.error);
+          rpreview.innerHTML = refusalMarkup(outcome.error, { phase });
           renamePreview = null;
           apply.disabled = true;
         }
@@ -558,7 +560,7 @@ export function render(main, ctx) {
         if (!isActive() || selected !== selectionToken || token !== renameToken || current !== target) return;
         if (err?.code === 'identity.changed') requireFreshInspection(errorText(err), target.name);
         else if (err?.code === 'name.taken') await replaceTakenPreview(values, oldName);
-        else { rpreview.innerHTML = refusalMarkup(err); renamePreview = null; apply.disabled = true; }
+        else { rpreview.innerHTML = refusalMarkup(err, { phase }); renamePreview = null; apply.disabled = true; }
       } finally {
         preparing.remove();
         busy = false;
@@ -665,6 +667,7 @@ export function render(main, ctx) {
       preparing.setAttribute('aria-busy', 'true');
       preparing.textContent = 'Relecture de l’identité AD et de l’OU de destination avant confirmation…';
       result.append(preparing);
+      let phase = 'prepare';
       try {
         const plan = await ctx.call('operation.prepare', { kind: 'move', computer: target.name, targetOU: destination });
         if (!alive || current !== target || form.values().site !== destination) return;
@@ -676,7 +679,7 @@ export function render(main, ctx) {
         const guardedCall = (op, args) => {
           if (!alive || current !== target || form.values().site !== destination)
             throw Object.assign(new Error('Le poste ou la destination a changé : préparez un nouveau déplacement.'), { code: 'plan.contextChanged' });
-          if (op === 'operation.execute') { moveButton.innerHTML = `${icon('folder')}Déplacement en cours…`; moveButton.setAttribute('aria-busy', 'true'); moveButton.disabled = true; apply.disabled = true; }
+          if (op === 'operation.execute') { phase = 'execute'; moveButton.innerHTML = `${icon('folder')}Déplacement en cours…`; moveButton.setAttribute('aria-busy', 'true'); moveButton.disabled = true; apply.disabled = true; }
           return ctx.call(op, args);
         };
         const outcome = await confirmAndExecute(guardedCall, plan, {
@@ -694,11 +697,11 @@ export function render(main, ctx) {
           else requireFreshInspection(result.text);
         } else if (outcome.reason !== 'cancelled') {
           result.insertAdjacentHTML('beforeend',
-            `<div data-refusal>${refusalMarkup(outcome.error, { collision: outcome.reason === 'collision' })}</div>`);
+            `<div data-refusal>${refusalMarkup(outcome.error, { collision: outcome.reason === 'collision', phase })}</div>`);
         }
       } catch (err) {
         if (!isActive()) return;
-        result.insertAdjacentHTML('beforeend', `<div data-refusal>${refusalMarkup(err)}</div>`);
+        result.insertAdjacentHTML('beforeend', `<div data-refusal>${refusalMarkup(err, { phase })}</div>`);
       } finally {
         preparing.remove();
         busy = false;

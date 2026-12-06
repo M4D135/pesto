@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Pesto.Core;
 
 namespace Pesto.Engine;
 
@@ -11,7 +12,8 @@ public interface ISystemDiagnosticTaskTransport : ITaskSchedulerTransport
     void RegisterSystem(string computer, string taskName, string xml, string connectionPrincipal, string connectionPassword);
 }
 
-public sealed record EntraDiagnosticResult(bool AdOnlyConfirmed, string Message, string TaskName, int? ResultCode, bool TaskStateUncertain);
+public sealed record EntraDiagnosticResult(bool AdOnlyConfirmed, string Message, string TaskName, int? ResultCode,
+    bool TaskStateUncertain, PestoDiagnostic? Diagnostic = null);
 
 /// <summary>
 /// A single-use remote dsregcmd /status read. This runner cannot issue a rename, domain join, leave or restart.
@@ -29,7 +31,8 @@ public sealed class EntraDiagnosticTask(ISystemDiagnosticTaskTransport transport
         var taskName = "\\Pesto_EntraStatus_" + taskId;
         if (!Regex.IsMatch(computer, @"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$")
             || domain.Length > 253 || !Regex.IsMatch(domain, @"^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$") || !credential.IsAvailable)
-            return new(false, "Cible ou compte du diagnostic Entra invalide : aucune tâche créée.", taskName, null, false);
+            return new(false, "Cible ou compte du diagnostic Entra invalide : aucune tâche créée.", taskName, null, false,
+                DiagnosticFailure.FromNativeCode(credential.IsAvailable ? "entra.request" : "credentials.explicit", null, computer, taskName, receiptId));
         var principal = credential.UserName.Contains('\\') || credential.UserName.Contains('@') ? credential.UserName : credential.UserName + "@" + domain;
         const string command = "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
@@ -42,16 +45,20 @@ public sealed class EntraDiagnosticTask(ISystemDiagnosticTaskTransport transport
             evidence = new TaskEvidence(gpRoot, receiptId, taskId, clock, "entra-status-evidence", computer, taskName);
             evidence.Record("Registering");
         }
-        catch (Exception) { return new(false, "Preuve du diagnostic Entra non enregistrable : aucune tâche créée.", taskName, null, false); }
+        catch (Exception error) { return new(false, "Preuve du diagnostic Entra non enregistrable : aucune tâche créée.", taskName, null, false,
+            DiagnosticFailure.FromException("windows.journal", error, computer, taskName, receiptId)); }
         var registered = false;
         var runRequested = false;
         var finished = false;
         var validDefinition = false;
         var result = new EntraDiagnosticResult(false, "État Entra non confirmé : aucun renommage.", taskName, null, true);
+        var stage = "entra.task.register";
+        PestoDiagnostic? probeFailure = null;
         try
         {
             transport.RegisterSystem(computer, taskName, xml, principal, credential.TakePassword());
             registered = true;
+            stage = "entra.task.probe";
             var initial = transport.Probe(computer, taskName);
             // Task Scheduler may normalize XML. Validate executable/principal/settings first, then bind all
             // later probes to the exact observed definition, as in V1 Get-PestoTaskDefinitionHash.
@@ -63,14 +70,16 @@ public sealed class EntraDiagnosticTask(ISystemDiagnosticTaskTransport transport
             evidence.Record("StartRequested");
             var started = clock.GetUtcNow();
             runRequested = true;
+            stage = "entra.task.start";
             transport.Run(computer, taskName);
             evidence.Record("Started");
+            stage = "entra.task.wait";
             var deadline = started.AddSeconds(Math.Clamp(timeoutSeconds, 1, 120));
             for (var attempt = 0; attempt < 240; attempt++)
             {
                 TaskProbeResult? probe = null;
-                try { probe = transport.Probe(computer, taskName); }
-                catch (Exception) { /* Transient read only; never rerun the task. */ }
+                try { probe = transport.Probe(computer, taskName); probeFailure = null; }
+                catch (Exception error) { probeFailure = DiagnosticFailure.FromException(stage, error, computer, taskName, receiptId); }
                 if (probe is not null)
                 {
                     evidence.AssertDefinition(probe.DefinitionXml);
@@ -88,33 +97,47 @@ public sealed class EntraDiagnosticTask(ISystemDiagnosticTaskTransport transport
                             97 => new(false, "La lecture dsregcmd a expiré ou échoué (97) : aucun renommage, aucune conclusion supposée.", taskName, 97, false),
                             _ => new(false, "Code du diagnostic Entra non reconnu : aucun renommage.", taskName, null, false),
                         };
+                        if (probe.LastTaskResult is not (0 or 43))
+                            result = result with { Diagnostic = DiagnosticFailure.FromNativeCode("entra.status", probe.LastTaskResult.ToString(System.Globalization.CultureInfo.InvariantCulture), computer, taskName, receiptId)
+                                with { Guidance = probe.LastTaskResult == 44
+                                    ? "Vérifiez l’identité, le domaine et le rôle du poste, puis son état de jointure. Aucun retrait Entra ne fait partie de ce diagnostic."
+                                    : "La lecture dsregcmd /status n’a pas rendu un état exploitable. Vérifiez la tâche indiquée et le journal User Device Registration sur la cible." } };
                         break;
                     }
                 }
                 if (clock.GetUtcNow() >= deadline) break;
                 if (pollDelayMilliseconds > 0) Thread.Sleep(Math.Clamp(pollDelayMilliseconds, 1, 1000));
             }
-            if (!finished) result = new(false, "Tâche de lecture Entra non confirmée terminée : " + taskName + ". Tâche conservée ; aucun renommage ni répétition automatique.", taskName, null, true);
+            if (!finished) result = new(false, "Tâche de lecture Entra non confirmée terminée : " + taskName + ". Tâche conservée ; aucun renommage ni répétition automatique.", taskName, null, true,
+                probeFailure ?? DiagnosticFailure.FromException(stage, new TimeoutException(), computer, taskName, receiptId));
         }
-        catch (Exception)
+        catch (Exception error)
         {
             result = new(false, (runRequested ? "Résultat de la tâche Entra incertain" : "Création ou définition du diagnostic Entra non confirmée")
-                + " : " + taskName + ". Aucun renommage ; la preuve durable doit être vérifiée.", taskName, null, true);
+                + " : " + taskName + ". Aucun renommage ; la preuve durable doit être vérifiée.", taskName, null, true,
+                DiagnosticFailure.FromException(stage, error, computer, taskName, receiptId));
         }
         if (registered && validDefinition && (finished || !runRequested))
         {
             try
             {
+                stage = "entra.task.probe";
                 var last = transport.Probe(computer, taskName);
                 evidence.AssertDefinition(last.DefinitionXml);
                 if (last.State is not (1 or 3)) throw new InvalidOperationException();
+                stage = "entra.task.delete";
                 transport.Delete(computer, taskName); // The native transport verifies absence before returning.
                 evidence.Record("Deleted");
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 try { evidence.Record("DeleteFailed"); } catch (Exception) { }
-                result = new(false, "Nettoyage de la tâche Entra non confirmé : " + taskName + ". Aucun renommage ; consulter sa preuve durable.", taskName, result.ResultCode, true);
+                var failure = DiagnosticFailure.FromException(stage, error, computer, taskName, receiptId);
+                if (result.Diagnostic is { } firstFailure)
+                    failure = firstFailure with { Checks = [.. (firstFailure.Checks ?? []).Take(15),
+                        new("Nettoyage après le refus", "Terminé et confirmé", failure.Stage + " [" + failure.NativeCode + "] : " + failure.Guidance)] };
+                result = new(false, "Nettoyage de la tâche Entra non confirmé : " + taskName + ". Aucun renommage ; consulter sa preuve durable.", taskName, result.ResultCode, true,
+                    failure);
             }
         }
         return result;

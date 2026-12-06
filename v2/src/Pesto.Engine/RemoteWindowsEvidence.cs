@@ -19,7 +19,8 @@ public sealed record RemoteWindowsSnapshot(int Schema, string Nonce, string Requ
 public sealed record RemoteWindowsProof(int Schema, RemoteWindowsEvidenceRequest Request, string Nonce, string TaskName,
     string DefinitionSha256, string ResultSha256, string ResultJson, DateTimeOffset CollectedUtc, bool CleanupConfirmed);
 
-public sealed record RemoteWindowsEvidenceResult(RemoteWindowsProof? Proof, string Message, bool Uncertain, string? TaskName = null);
+public sealed record RemoteWindowsEvidenceResult(RemoteWindowsProof? Proof, string Message, bool Uncertain,
+    string? TaskName = null, PestoDiagnostic? Diagnostic = null);
 
 public interface IRemoteWindowsEvidenceFiles
 {
@@ -67,12 +68,27 @@ public static class RemoteWindowsEvidenceProtocol
             RequireClosed(root, ["Schema", "Nonce", "RequestSha256", "ReceiptId", "ExpectedAdGuid", "SystemSid", "ActiveName", "ConfiguredName", "Domain", "PartOfDomain", "DomainRole", "MachineId", "BootUtc", "ObservedUtc", "SecureChannel"]);
             var value = root.Deserialize<RemoteWindowsSnapshot>() ?? throw Invalid("Réponse Windows absente.");
             if (value.Schema != 1 || value.Nonce != nonce || value.RequestSha256 != RequestHash(request, nonce)
-                || value.ReceiptId != request.ReceiptId || !Same(value.ExpectedAdGuid, request.ExpectedAdGuid) || value.SystemSid != "S-1-5-18"
-                || !Same(value.ActiveName, request.ExpectedActiveName) || !Same(value.ConfiguredName, request.ExpectedConfiguredName)
-                || !Same(value.Domain, request.Domain) || !value.PartOfDomain || value.DomainRole is not (1 or 3)
-                || !IsGuid(value.MachineId) || request.ExpectedMachineId is not null && !Same(value.MachineId, request.ExpectedMachineId)
-                || value.BootUtc == default || value.ObservedUtc == default || value.BootUtc.Offset != TimeSpan.Zero
-                || value.ObservedUtc.Offset != TimeSpan.Zero || value.BootUtc > value.ObservedUtc) throw Invalid("La réponse ne prouve pas les identités Windows attendues.");
+                || value.ReceiptId != request.ReceiptId || !Same(value.ExpectedAdGuid, request.ExpectedAdGuid))
+                throw new PestoException("receipt.remote_evidence", "La réponse Windows n’est pas liée à cette demande.",
+                    new("windows.result.validate", request.Computer, TraceId: request.ReceiptId,
+                        Guidance: "Le nonce, le GUID AD ou la référence du résultat ne correspond pas à la demande. Aucune identité étrangère n’est utilisée."));
+            var checks = new List<PestoDiagnosticCheck>();
+            void Match(string field, string? expected, string? observed)
+            { if (!Same(expected, observed)) checks.Add(new(field, expected, observed)); }
+            if (value.SystemSid != "S-1-5-18") checks.Add(new("Compte du diagnostic", "S-1-5-18 (SYSTEM)", value.SystemSid));
+            Match("Nom Windows actif", request.ExpectedActiveName, value.ActiveName);
+            Match("Nom Windows configuré", request.ExpectedConfiguredName, value.ConfiguredName);
+            Match("Domaine Windows", request.Domain, value.Domain);
+            if (!value.PartOfDomain) checks.Add(new("Membre du domaine", "Oui", "Non"));
+            if (value.DomainRole is not (1 or 3)) checks.Add(new("Rôle Windows", "1 ou 3 (membre)", value.DomainRole.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (!IsGuid(value.MachineId)) checks.Add(new("MachineGuid Windows", "GUID non vide", value.MachineId));
+            else if (request.ExpectedMachineId is not null) Match("MachineGuid Windows", request.ExpectedMachineId, value.MachineId);
+            if (value.BootUtc == default || value.ObservedUtc == default || value.BootUtc.Offset != TimeSpan.Zero
+                || value.ObservedUtc.Offset != TimeSpan.Zero || value.BootUtc > value.ObservedUtc)
+                checks.Add(new("Date du démarrage", "Date UTC connue, antérieure à l’observation", value.BootUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture)));
+            if (checks.Count > 0) throw new PestoException("receipt.remote_evidence", "La réponse ne prouve pas les identités Windows attendues.",
+                new("windows.result.validate", request.Computer, TraceId: request.ReceiptId,
+                    Guidance: "Relisez l’identité du poste et vérifiez les écarts indiqués. Un changement de nom en attente ne doit pas être traité comme un nouveau renommage.", Checks: checks));
             return value;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)

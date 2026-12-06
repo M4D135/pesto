@@ -159,15 +159,17 @@ export function render(main, ctx) {
           warnings: candidate.warnings ?? [], details: `GUID ${source.computerGuid} · ${source.dc} · plan ${candidate.planId} · expire ${formatDateTime(candidate.expiresAt)}`,
           typed: false, confirmLabel: 'Appliquer ces attributs' });
         if (answer !== 'confirm' || !alive) return;
+        let phase = 'prepare';
         try {
           if (plan !== candidate || revision !== mine || inspection !== source || JSON.stringify(values()) !== fingerprint || sessionStamp() !== session || !writable()) throw invalid('Le contexte ou les valeurs ont changé. Préparez un nouveau diff.');
           requirePlan(candidate, source, requested); plan = null; paintBusy(true); planZone.innerHTML = '<p aria-busy="true">Demande confirmée ; attente du reçu durable…</p>';
+          phase = 'execute';
           const result = await ctx.call('attributes.apply', { planId: candidate.planId, confirmationName: candidate.confirmationName });
           if (!alive) return; inspection = null; form.innerHTML = ''; planZone.innerHTML = ''; paintResult(result, source, candidate.changes);
-        } catch (error) { if (alive) { plan = null; planZone.innerHTML = refusalMarkup(error); } }
+        } catch (error) { if (alive) { plan = null; planZone.innerHTML = refusalMarkup(error, { phase }); } }
         finally { if (alive) paintBusy(false); }
       });
-    } catch (error) { if (alive && revision === mine) planZone.innerHTML = refusalMarkup(error); }
+    } catch (error) { if (alive && revision === mine) planZone.innerHTML = refusalMarkup(error, { phase: 'prepare' }); }
     finally { if (alive) paintBusy(false); }
   }
   form.addEventListener('submit', event => event.preventDefault());

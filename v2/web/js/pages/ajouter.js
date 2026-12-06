@@ -352,7 +352,7 @@ export function render(main, ctx) {
     } catch (err) {
       if (!alive || token !== computeToken) return;
       setPreview(null);
-      previewZone.innerHTML = refusalMarkup(err);
+      previewZone.innerHTML = refusalMarkup(err, { phase: 'prepare' });
     }
   }
 
@@ -372,7 +372,7 @@ export function render(main, ctx) {
       announce(`Compte précréé vérifié : ${p.name}.`);
     } catch (error) {
       if (!alive || token !== computeToken) return;
-      setPreview(null); previewZone.innerHTML = refusalMarkup(error);
+      setPreview(null); previewZone.innerHTML = refusalMarkup(error, { phase: 'prepare' });
     }
   }
 
@@ -398,9 +398,10 @@ export function render(main, ctx) {
     const token = computeToken;
     const previewId = preview.previewId;
     const chosen = preview;
+    let phase = 'prepare';
     async function replaceTakenPreview(error) {
       if (token !== computeToken || preview?.previewId !== previewId || precreated()) return;
-      paintReceipt(refusalMarkup(error, { collision: true }));
+      paintReceipt(refusalMarkup(error, { collision: true, phase }));
       await compute(values, false);
       if (alive && preview) addHint.textContent = chosen.name + ' a été pris. Vérifiez le nouveau nom puis confirmez la jonction.';
     }
@@ -419,6 +420,7 @@ export function render(main, ctx) {
       const guardedCall = (op, args) => {
         if (!alive || token !== computeToken || preview?.previewId !== previewId) throw refusal('Le contexte a changé : relisez le compte avant une nouvelle demande.');
         if (op === 'operation.execute') {
+          phase = 'execute';
           addButton.innerHTML = `${icon('power')}Jonction en cours…`;
           addHint.textContent = 'Jonction en cours. Ne fermez pas Pesto.';
         }
@@ -463,17 +465,17 @@ export function render(main, ctx) {
       } else if (outcome.reason === 'collision' && outcome.error?.code === 'name.taken' && !precreated()) {
         await replaceTakenPreview(outcome.error);
       } else if (outcome.reason === 'collision') {
-        paintReceipt(refusalMarkup(outcome.error, { collision: true }));
+        paintReceipt(refusalMarkup(outcome.error, { collision: true, phase }));
         setPreview(null);
         toast('Le nom vient d’être pris : nouvel aperçu puis nouveau clic.', { tone: 'warn' });
       } else if (outcome.reason === 'error') {
-        paintReceipt(refusalMarkup(outcome.error));
+        paintReceipt(refusalMarkup(outcome.error, { phase }));
         setPreview(null);
       }
     } catch (err) {
       if (!alive || token !== computeToken || preview?.previewId !== previewId) return;
       if (err?.code === 'name.taken' && !precreated()) await replaceTakenPreview(err);
-      else { paintReceipt(refusalMarkup(err)); setPreview(null); }
+      else { paintReceipt(refusalMarkup(err, { phase })); setPreview(null); }
     } finally {
       busy = false;
       if (alive && !restartStaged) {

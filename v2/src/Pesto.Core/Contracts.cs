@@ -8,9 +8,10 @@ public interface IPestoBackend
     Task<object?> InvokeAsync(string operation, JsonElement args, CancellationToken cancellationToken = default);
 }
 
-public sealed class PestoException(string code, string message) : Exception(message)
+public sealed class PestoException(string code, string message, PestoDiagnostic? diagnostic = null) : Exception(message)
 {
     public string Code { get; } = code;
+    public PestoDiagnostic? Diagnostic { get; } = diagnostic;
 }
 
 public static class PestoJson

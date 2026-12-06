@@ -1,3 +1,5 @@
+import { readDiagnostic } from './diagnostics.js';
+
 // The browser preview never falls back after an error from the native host.
 // A UI deadline must not abandon a native mutation (such as writing the installation default), a long pack copy,
 // or a file dialog while it can still finish. Those operations settle from the host's own bounded steps and durable receipts.
@@ -27,6 +29,8 @@ export function createBridge({ channel, mock, timeoutMs = 120_000, clock = globa
       // and the operation name says which screen action was never started.
       if (typeof message.error?.retryable === 'boolean') refusal.retryable = message.error.retryable;
       if (typeof message.op === 'string') refusal.operation = message.op;
+      const diagnostic = readDiagnostic(message.error?.diagnostic);
+      if (diagnostic) refusal.diagnostic = diagnostic;
       request.reject(refusal);
     }
   };

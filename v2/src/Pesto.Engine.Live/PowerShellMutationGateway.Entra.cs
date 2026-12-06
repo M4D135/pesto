@@ -137,17 +137,44 @@ public sealed partial class PowerShellMutationGateway : IMutationPreparationDisc
             EntraPreparationRules.RequireAllowed(a.State, a.Policy); entraAuthorizations[a.Token] = (a, request.ReceiptId); return a;
         }
     }
-    private static void RequireEntraIdentity(EntraPreparationRequest request, NativeReceiptSnapshot baseline)
+    internal static void RequireEntraIdentity(EntraPreparationRequest request, NativeReceiptSnapshot baseline)
     {
-        if (baseline.Error is not null || !Guid.TryParse(baseline.MachineId, out var machine) || machine == Guid.Empty
-            || baseline.DomainController != false || baseline.DomainRole is not (1 or 3) || baseline.PartOfDomain != true
-            || !string.Equals(baseline.Domain, request.Domain, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(baseline.ActiveName, request.Computer, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(baseline.ConfiguredName, request.Computer, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(baseline.AdGuid, request.ComputerGuid, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(baseline.AdName, request.Computer, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(baseline.AdOu, request.SourceOu, StringComparison.OrdinalIgnoreCase))
-            throw new PestoException("entra.identity", "GUID, noms Windows/AD, domaine, OU et rôle non prouvés ensemble ; aucun retrait.");
+        // A failed read is not evidence that every identity field differs. Keep its exact, fixed cause and
+        // diagnostic stage; all producers use closed messages, never native exception text or stderr.
+        if (baseline.Error is not null)
+            throw new PestoException("entra.identity", baseline.Error + " Aucun retrait Entra ni renommage n’a été lancé.",
+                baseline.Diagnostic ?? new PestoDiagnostic("identity.read", request.Computer,
+                    Guidance: "Vérifiez la lecture indiquée avant de préparer un nouveau plan."));
+
+        var checks = new List<PestoDiagnosticCheck>();
+        if (!Guid.TryParse(baseline.MachineId, out var machine) || machine == Guid.Empty)
+            checks.Add(new("Identifiant Windows (MachineGuid)", "GUID valide et non nul", baseline.MachineId));
+        if (baseline.DomainController != false)
+            checks.Add(new("Contrôleur de domaine", "Non", IdentityFlag(baseline.DomainController)));
+        if (baseline.DomainRole is not (1 or 3))
+            checks.Add(new("Rôle Windows (DomainRole)", "1 ou 3 (membre AD)", baseline.DomainRole?.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        if (baseline.PartOfDomain != true)
+            checks.Add(new("Membre d’un domaine AD", "Oui", IdentityFlag(baseline.PartOfDomain)));
+        AddIdentityDifference(checks, "Domaine Windows", request.Domain, baseline.Domain);
+        AddIdentityDifference(checks, "Nom Windows actif", request.Computer, baseline.ActiveName);
+        AddIdentityDifference(checks, "Nom Windows configuré", request.Computer, baseline.ConfiguredName);
+        AddIdentityDifference(checks, "GUID du compte AD", request.ComputerGuid, baseline.AdGuid);
+        AddIdentityDifference(checks, "Nom du compte AD", request.Computer, baseline.AdName);
+        AddIdentityDifference(checks, "OU du compte AD", request.SourceOu, baseline.AdOu);
+        if (checks.Count == 0) return;
+        var pendingName = !string.IsNullOrEmpty(baseline.ActiveName) && !string.IsNullOrEmpty(baseline.ConfiguredName)
+            && !string.Equals(baseline.ActiveName, baseline.ConfiguredName, StringComparison.OrdinalIgnoreCase);
+        throw new PestoException("entra.identity", "L’identité du poste ne correspond pas au plan. Aucun retrait Entra ni renommage n’a été lancé.",
+            new PestoDiagnostic("identity.compare", request.Computer, Checks: checks,
+                Guidance: pendingName
+                    ? "Les noms Windows actif et configuré diffèrent : vérifiez si un précédent renommage attend un redémarrage. Pesto ne redémarre pas le poste automatiquement."
+                    : "Comparez les valeurs attendues et lues, puis actualisez le poste. Une identité absente ou différente reste bloquante."));
+    }
+
+    private static string? IdentityFlag(bool? value) => value is null ? null : value.Value ? "Oui" : "Non";
+    private static void AddIdentityDifference(List<PestoDiagnosticCheck> checks, string field, string? expected, string? observed)
+    {
+        if (!string.Equals(observed, expected, StringComparison.OrdinalIgnoreCase)) checks.Add(new(field, expected, observed));
     }
     private string ReadEntraPolicy(string hash)
     {
@@ -160,30 +187,73 @@ public sealed partial class PowerShellMutationGateway : IMutationPreparationDisc
     }
     private string ReadEntraState(string computer, string domain, string traceId)
     {
-        if (!OperatingSystem.IsWindows()) return "unknown";
-        if (!computer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
-        {
-            if (fallbackCredentials is not IWindowsCredentialSource source) return "unknown";
-            using var credential = source.AcquireForDiagnostic(); if (credential is null) return "unknown";
-            var raw = taskTransport as ISystemDiagnosticTaskTransport;
-            if (raw is null && taskTransport is not null) return "unknown";
-            raw ??= new TaskSchedulerComTransport();
-            using var bounded = new BoundedSystemDiagnosticTransport(raw, taskTransport is null);
-            var result = new EntraDiagnosticTask(bounded, taskGpRoot ?? ReceiptGpRoot()).Read(computer, domain, traceId, credential);
-            return result.TaskStateUncertain ? "unknown" : result.ResultCode switch { 0 => "adOnly", 43 => "hybrid", _ => "unknown" };
-        }
+        var stage = "entra.status";
+        if (!OperatingSystem.IsWindows()) throw new PestoException("entra.unknown", "La lecture du statut Entra exige Windows.", new(stage, computer, TraceId: traceId));
         try
         {
+            if (!computer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+            {
+                stage = "credentials.explicit";
+                if (fallbackCredentials is not IWindowsCredentialSource source)
+                    throw new PestoException("entra.unknown", "Le compte AD explicite du diagnostic Entra distant est indisponible.",
+                        DiagnosticFailure.FromNativeCode(stage, null, computer, traceId: traceId));
+                using var credential = source.AcquireForDiagnostic();
+                if (credential is null)
+                    throw new PestoException("entra.unknown", "Le compte AD choisi ne peut pas être utilisé pour lire le statut Entra distant.",
+                        DiagnosticFailure.FromNativeCode(stage, null, computer, traceId: traceId));
+                stage = "entra.status.task";
+                var raw = taskTransport as ISystemDiagnosticTaskTransport;
+                if (raw is null && taskTransport is not null)
+                    throw new PestoException("entra.unknown", "Le transport distant ne permet pas la lecture Entra sous SYSTEM.", new(stage, computer, TraceId: traceId));
+                raw ??= new TaskSchedulerComTransport();
+                using var bounded = new BoundedSystemDiagnosticTransport(raw, taskTransport is null);
+                var result = new EntraDiagnosticTask(bounded, taskGpRoot ?? ReceiptGpRoot()).Read(computer, domain, traceId, credential);
+                return RequireEntraDiagnosticResult(result, computer, traceId);
+            }
             var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
                 Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess ? "Sysnative" : "System32", "dsregcmd.exe");
             var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             start.ArgumentList.Add("/status");
-            using var process = Process.Start(start); if (process is null) return "unknown";
+            using var process = Process.Start(start);
+            if (process is null) throw new PestoException("entra.unknown", "Le lecteur dsregcmd /status n’a pas démarré.", new(stage, computer, TraceId: traceId));
             var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(90000)) { try { process.Kill(entireProcessTree: true); } catch (Exception) { } return "unknown"; }
-            _ = error.GetAwaiter().GetResult(); return EntraPreparationRules.State(process.ExitCode, output.GetAwaiter().GetResult());
+            if (!process.WaitForExit(90000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (Exception) { }
+                throw new PestoException("entra.unknown", "La lecture dsregcmd /status a dépassé son délai de 90 secondes.",
+                    DiagnosticFailure.FromNativeCode(stage, "1460", computer, traceId: traceId));
+            }
+            _ = error.GetAwaiter().GetResult();
+            return RequireEntraStatusOutput(process.ExitCode, output.GetAwaiter().GetResult(), computer, traceId);
         }
-        catch (Exception) { return "unknown"; }
+        catch (PestoException) { throw; }
+        catch (Exception error)
+        {
+            throw new PestoException("entra.unknown", "La lecture du statut Entra n’a pas pu aboutir.",
+                DiagnosticFailure.FromException(stage, error, computer, traceId: traceId));
+        }
+    }
+
+    internal static string RequireEntraDiagnosticResult(EntraDiagnosticResult result, string computer, string traceId)
+    {
+        if (!result.TaskStateUncertain && result.ResultCode is 0 or 43) return result.ResultCode == 0 ? "adOnly" : "hybrid";
+        throw new PestoException("entra.unknown", result.Message,
+            result.Diagnostic ?? DiagnosticFailure.FromNativeCode("entra.status.task",
+                result.ResultCode?.ToString(System.Globalization.CultureInfo.InvariantCulture), computer, result.TaskName, traceId));
+    }
+
+    internal static string RequireEntraStatusOutput(int exitCode, string output, string computer, string traceId)
+    {
+        var state = EntraPreparationRules.State(exitCode, output);
+        if (state != "unknown") return state;
+        var diagnostic = DiagnosticFailure.FromNativeCode("entra.status", exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture), computer, traceId: traceId);
+        if (exitCode == 0) diagnostic = diagnostic with
+        {
+            Guidance = "Le statut doit confirmer DomainJoined=YES et une seule valeur AzureAdJoined. Un poste Entra seul, une sortie ambiguë ou incomplète reste refusé."
+        };
+        throw new PestoException("entra.unknown", exitCode == 0
+            ? "Le statut dsregcmd ne confirme pas à la fois l’appartenance AD et un état Entra exploitable."
+            : "La commande de lecture dsregcmd /status s’est terminée en erreur.", diagnostic);
     }
     private EntraLeaveEvidence EntraEvidenceStore() => new(ReceiptGpRoot(), ConfigurationAccessMode.Live);
 

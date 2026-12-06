@@ -59,7 +59,7 @@ public sealed partial class BridgeDispatcher(IPestoBackend backend)
         }
         catch (JsonException) { return Failure(id, operation, "message.json", "Message JSON illisible."); }
         catch (ArgumentException) { return Failure(id, operation, "arguments.invalid", "Les informations de cette demande sont invalides."); }
-        catch (PestoException error) { return Failure(id, operation, error.Code, error.Message); }
+        catch (PestoException error) { return Failure(id, operation, error.Code, error.Message, error.Diagnostic); }
         catch (OperationCanceledException)
         {
             return Failure(id, operation, "operation.cancelled", "La demande a été interrompue. Consultez son reçu avant de relancer une modification.");
@@ -77,8 +77,8 @@ public sealed partial class BridgeDispatcher(IPestoBackend backend)
         }
     }
 
-    private static string Failure(string? id, string? operation, string code, string message) =>
-        JsonSerializer.Serialize(new { id, kind = "error", op = operation, error = new { code, message } }, JsonOptions);
+    private static string Failure(string? id, string? operation, string code, string message, PestoDiagnostic? diagnostic = null) =>
+        JsonSerializer.Serialize(new { id, kind = "error", op = operation, error = new { code, message, diagnostic = diagnostic?.Bounded() } }, JsonOptions);
 
     private static Dictionary<string, JsonElement> Fields(JsonElement value, IEnumerable<string> allowed)
     {

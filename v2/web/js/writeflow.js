@@ -5,6 +5,7 @@
 import { icon } from './icons.js';
 import { esc, errorText, announce, formatDateTime } from './ui.js';
 import { pill, confirmWrite } from './kit/index.js';
+import { readDiagnostic, diagnosticStage } from './diagnostics.js';
 
 export const KIND_LABEL = { join: 'Jonction', rename: 'Renommage', move: 'Déplacement', renameMove: 'Renommage + déplacement', attributes: 'Attributs AD', offlineJoin: 'Jonction hors ligne' };
 
@@ -93,18 +94,18 @@ export function entraConfirmation(plan) {
  * Explicit confirmation of a prepared plan, then the single execute call. Returns:
  *   { ok: true, receipt }                       — the engine answered with a receipt ;
  *   { ok: false, reason: 'cancelled' }          — the operator withdrew (nothing was sent) ;
- *   { ok: false, reason: 'collision', error }   — target or name moved : new preview + new click, never automatic ;
+ *   { ok: false, reason: 'collision', error, sent } — target or name moved : new preview + new click, never automatic ;
  *   { ok: false, reason: 'error', error, sent }  — any other engine refusal : nothing is replayed ; sent = execute was
  *                                                 called, so the write may have happened despite the error.
  * The operator confirms the name already shown. That confirmationName is re-sent to the engine, which checks it again.
  */
 export async function confirmAndExecute(call, plan, { title, message, targetKind, changes, confirmLabel } = {}) {
   if (!plan?.planId || typeof plan.confirmationName !== 'string' || !plan.confirmationName) {
-    return { ok: false, reason: 'error', error: Object.assign(new Error('Plan sans nom à confirmer.'), { code: 'plan.invalid' }) };
+    return { ok: false, reason: 'error', sent: false, error: Object.assign(new Error('Plan sans nom à confirmer.'), { code: 'plan.invalid' }) };
   }
   let entra;
   try { entra = entraConfirmation(plan); }
-  catch (error) { return { ok: false, reason: 'error', error }; }
+  catch (error) { return { ok: false, reason: 'error', error, sent: false }; }
   let entraConfirmed = false;
   const answer = await confirmWrite({
     title: title ?? `Confirmer — ${KIND_LABEL[plan.kind] ?? plan.kind}`,
@@ -140,14 +141,47 @@ export async function confirmAndExecute(call, plan, { title, message, targetKind
     announce(`Reçu ${receipt?.id ?? ''} : ${receipt?.status ?? 'état inconnu'}.`);
     return { ok: true, receipt };
   } catch (err) {
-    if (isCollision(err)) return { ok: false, reason: 'collision', error: err };
+    if (isCollision(err)) return { ok: false, reason: 'collision', error: err, sent };
     return { ok: false, reason: 'error', error: err, sent };
   }
 }
 
-/** Refusal line shown after a failed execute: collision wording is explicit (new preview + new click). */
-export function refusalMarkup(err, { collision = false } = {}) {
+export function diagnosticMarkup(value, code) {
+  const diagnostic = readDiagnostic(value);
+  if (!diagnostic) return '';
+  const rows = [
+    ['Étape', diagnosticStage(diagnostic.stage)],
+    ['Code Pesto', typeof code === 'string' && code.length <= 160 ? code : null],
+    ['Poste', diagnostic.computer], ['Code de retour', diagnostic.nativeCode],
+    ['Tâche', diagnostic.taskName], ['Référence du diagnostic', diagnostic.traceId],
+  ].filter(([, value]) => value != null && value !== '');
+  const display = value => value == null ? 'Non relevé' : value === '' ? 'Vide' : value;
+  return `<details class="op-details refusal-details" data-diagnostic>
+    <summary>Détails du diagnostic</summary>
+    <dl class="refusal-facts">${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    ${diagnostic.checks?.length ? `<div class="refusal-checks"><table>
+      <caption>Contrôles non confirmés</caption>
+      <thead><tr><th scope="col">Contrôle</th><th scope="col">Attendu</th><th scope="col">Observé</th></tr></thead>
+      <tbody>${diagnostic.checks.map(check => `<tr><th scope="row">${esc(check.field)}</th><td>${esc(display(check.expected))}</td><td>${esc(display(check.observed))}</td></tr>`).join('')}</tbody>
+    </table></div>` : ''}
+    ${diagnostic.guidance ? `<p class="refusal-guidance"><strong>À vérifier :</strong> ${esc(diagnostic.guidance)}</p>` : ''}
+  </details>`;
+}
+
+// The caller owns the phase: an error code cannot prove whether execution was sent. Keep the default cautious
+// for existing callers; a preparation failure must not imply that a business intervention already exists.
+export function refusalMarkup(err, { collision = false, phase = 'unknown' } = {}) {
   const text = errorText(err, 'Le moteur a refusé la demande.');
+  const details = diagnosticMarkup(err?.diagnostic, err?.code);
+  // Preparation can create a diagnostic task even though no business execution was sent. Its failure or
+  // uncertain cleanup still requires inspection; do not turn "not sent" into permission to repeat it.
+  const prepareGuidance = details
+    ? 'Lisez les détails du diagnostic et effectuez les vérifications indiquées avant toute nouvelle préparation.'
+    : collision ? 'Vérifiez le motif avant de calculer et de confirmer un nouvel aperçu.'
+    : 'Vérifiez le motif indiqué avant toute nouvelle préparation.';
+  const followup = phase === 'prepare'
+    ? `La demande d’exécution n’a pas été envoyée. ${prepareGuidance} Rien n’est rejoué automatiquement.`
+    : 'Rien n’est rejoué automatiquement : consultez les interventions avant toute nouvelle action.';
   return `<p class="muted" role="alert">${icon('alert')} ${esc(text)}
-    ${collision ? ' Aucun ajout automatique : calculez un nouvel aperçu, puis cliquez de nouveau.' : ' Rien n’est rejoué automatiquement : consultez les interventions avant toute nouvelle action.'}</p>`;
+    ${followup}</p>${details}`;
 }

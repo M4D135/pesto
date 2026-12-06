@@ -24,6 +24,8 @@ internal sealed class EntraDiagnosticTaskTests
         public bool AlreadyRun;
         public bool ThrowRun;
         public bool DeleteFailure;
+        public Exception? RegisterError;
+        public Exception? DeleteError;
         public bool TamperBeforeRun;
         public bool TamperAfterRun;
         public bool Disposed;
@@ -33,6 +35,7 @@ internal sealed class EntraDiagnosticTaskTests
         {
             lock (Calls) Calls.Add("register-system");
             RegisterBlock?.Wait();
+            if (RegisterError is { } error) throw error;
             Check.Equal(Computer, computer, "Cible exacte");
             Xml = xml; TaskName = taskName; Principal = connectionPrincipal; Password = connectionPassword;
         }
@@ -51,7 +54,7 @@ internal sealed class EntraDiagnosticTaskTests
             return new(ran ? State : 3, Result, lastRun, xml);
         }
         public void Delete(string computer, string taskName)
-        { Calls.Add("delete"); if (DeleteFailure) throw new IOException("Absence non confirmée"); }
+        { Calls.Add("delete"); if (DeleteError is { } error) throw error; if (DeleteFailure) throw new IOException("Absence non confirmée"); }
         public string? ReadTaskLogTail(string computer, string localLogPath) => throw new TestFailureException("Aucune lecture SMB dans ce diagnostic");
         public void Dispose() => Disposed = true;
     }
@@ -89,6 +92,41 @@ internal sealed class EntraDiagnosticTaskTests
             Check.Equal(result.TaskName, evidence["TaskName"]!.GetValue<string>(), "La preuve permet de retrouver la tâche même après interruption");
             Check.Equal("Deleted", evidence["Phases"]!.AsArray()[^1]!["Phase"]!.GetValue<string>(), "Fin durable du nettoyage");
             Check.False(text.Contains(Secret, StringComparison.Ordinal), "Aucun secret dans la preuve");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public void RegistrationFailureKeepsNativeCodeAndCannotAuthorizeOrRun()
+    {
+        var root = Root(); var transport = new Transport { RegisterError = new System.ComponentModel.Win32Exception(1326, Secret) };
+        try
+        {
+            var result = Read(transport, root);
+            Check.False(result.AdOnlyConfirmed, "Aucun état favorable après un refus de connexion");
+            Check.True(result.TaskStateUncertain, "La création distante n’est pas supposée absente");
+            Check.Equal("entra.task.register", result.Diagnostic!.Stage, "Étape de connexion conservée");
+            Check.Equal("0x0000052E", result.Diagnostic.NativeCode!, "Code natif de connexion conservé");
+            Check.False(System.Text.Json.JsonSerializer.Serialize(result).Contains(Secret, StringComparison.Ordinal), "Aucun message d’exception ou secret exposé");
+            Check.Equal(1, transport.Calls.Count, "Aucun lancement, rejeu ou nettoyage sur état inconnu");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public void CleanupFailureKeepsInitialStatusRefusalAndCleanupCode()
+    {
+        var root = Root(); var transport = new Transport { Result = 44, DeleteError = new System.ComponentModel.Win32Exception(5, Secret) };
+        try
+        {
+            var result = Read(transport, root);
+            Check.False(result.AdOnlyConfirmed, "Un échec de lecture puis nettoyage ne permet aucune mutation");
+            Check.True(result.TaskStateUncertain, "Nettoyage non confirmé visible");
+            Check.Equal("entra.status", result.Diagnostic!.Stage, "Cause première conservée");
+            Check.Equal("0x0000002C", result.Diagnostic.NativeCode!, "Code de refus de lecture conservé");
+            Check.True(result.Diagnostic.Checks!.Any(c => c.Field == "Nettoyage après le refus" && c.Observed!.Contains("0x00000005", StringComparison.Ordinal)), "Code de nettoyage également visible");
+            Check.False(System.Text.Json.JsonSerializer.Serialize(result).Contains(Secret, StringComparison.Ordinal), "Aucun message brut de nettoyage exposé");
+            Check.Equal(1, transport.Calls.Count(x => x == "run"), "Aucun rejeu");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -25,7 +26,8 @@ public sealed class WindowsRemoteEvidenceFiles : IRemoteWindowsEvidenceFiles, ID
         var password = Marshal.StringToHGlobalUni(credential.TakePassword());
         try
         {
-            if (!LogonUserW(user, domain, password, 9, 3, out token)) throw new InvalidOperationException("Contexte de lecture distante indisponible.");
+            if (!LogonUserW(user, domain, password, 9, 3, out token))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Contexte de lecture distante indisponible.");
         }
         finally { Marshal.ZeroFreeGlobalAllocUnicode(password); }
     }
@@ -65,7 +67,7 @@ public sealed class WindowsRemoteEvidenceFiles : IRemoteWindowsEvidenceFiles, ID
                 throw new IOException("Résultat distant modifié ; aucune suppression.");
             var disposition = new FileDisposition { DeleteFile = 1 };
             if (!SetFileInformationByHandle(stream.SafeFileHandle, 4, ref disposition, 1))
-                throw new IOException("Suppression du résultat distant non confirmée.");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Suppression du résultat distant non confirmée.");
             // No other handle is permitted by share-none. Closing this exact DELETE handle removes this object,
             // never a replacement at its pathname. No File.Delete or re-open-by-name is used.
         });
@@ -76,10 +78,17 @@ public sealed class WindowsRemoteEvidenceFiles : IRemoteWindowsEvidenceFiles, ID
     {
         // READ_CONTROL plus GENERIC_READ; FILE_FLAG_OPEN_REPARSE_POINT, share none, OPEN_EXISTING.
         var handle = CreateFileW(path, 0x80020000 | (delete ? 0x00010000u : 0), 0, 0, 3, 0x00200080, 0);
-        if (handle.IsInvalid) { handle.Dispose(); throw new IOException("Résultat distant inaccessible exclusivement."); }
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new Win32Exception(error, "Résultat distant inaccessible exclusivement.");
+        }
         try
         {
-            if (!GetFileInformationByHandle(handle, out var info) || info.Links != 1
+            if (!GetFileInformationByHandle(handle, out var info))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Identité du fichier distant illisible.");
+            if (info.Links != 1
                 || (info.Attributes & ((uint)FileAttributes.ReparsePoint | (uint)FileAttributes.Directory)) != 0)
                 throw new IOException("Fichier distant lié ou identité non confirmée.");
             var stream = new FileStream(handle, FileAccess.Read);

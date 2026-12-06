@@ -106,6 +106,7 @@ export function render(main, ctx) {
   let queueCount = 0;
   let lastBatch = null;
   let batchError = null;
+  let batchErrorPhase = 'unknown';
   const selected = new Map(); // name → { type, site, service, source }
 
   const cap = ctx.capability('queue');
@@ -370,7 +371,7 @@ export function render(main, ctx) {
     batchZone.hidden = !lastBatch && !batchError;
     if (!lastBatch) {
       batchZone.innerHTML = `<div class="card-head"><span class="card-icon">${icon('play')}</span><h3>Lot préparé</h3></div>
-        ${batchError ? refusalMarkup(batchError)
+        ${batchError ? refusalMarkup(batchError, { phase: batchErrorPhase })
           : '<p class="muted">Aucun lot préparé : la préparation calcule un plan par poste et sert d’aperçu avant exécution.</p>'}`;
       setBusy(busy);
       updateCommands();
@@ -416,6 +417,7 @@ export function render(main, ctx) {
     } catch (err) {
       if (!isActive()) return;
       batchError = err;
+      batchErrorPhase = 'prepare';
     }
     paintBatch();
     setBusy(false);
@@ -428,7 +430,7 @@ export function render(main, ctx) {
     const items = batch.items ?? [];
     let entraItems;
     try { entraItems = items.filter((plan) => entraConfirmation(plan).required); }
-    catch (error) { lastBatch = null; batchError = error; paintBatch(); return; }
+    catch (error) { lastBatch = null; batchError = error; batchErrorPhase = 'prepare'; paintBatch(); return; }
     const shown = items.slice(0, 12).map((p) => ({ label: p.computer, after: p.newName || p.computer }));
     if (items.length > shown.length) shown.push({ label: '…', after: `+${items.length - shown.length} autre(s)` });
     // Every target requiring this additional effect is displayed, including those beyond the compact name list.
@@ -484,6 +486,7 @@ export function render(main, ctx) {
     } catch (err) {
       if (!isActive()) return;
       lastBatch = null;
+      batchErrorPhase = sent ? 'execute' : 'prepare';
       batchError = err; // plan expiré ou consommé, file modifiée : nouveau lot à préparer, aucun rejeu automatique
     }
     // Even a stopped or failed batch may have renamed some rows: the listed search results can be stale.

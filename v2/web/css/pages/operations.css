@@ -53,6 +53,18 @@
 :is(.operator-page, .op-panel) .op-details[open] > summary { margin-bottom: var(--s2); }
 :is(.operator-page, .op-panel) .op-details p + p { margin-top: var(--s2); }
 
+/* Diagnostic values may contain long DNs. Keep them readable without widening the operator form. */
+.refusal-details { min-width: 0; overflow-wrap: anywhere; }
+.refusal-facts { margin: 0; display: grid; gap: var(--s2); }
+.refusal-facts > div { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: var(--s2); }
+.refusal-facts dt { font-weight: 600; }
+.refusal-facts dd { margin: 0; white-space: pre-wrap; }
+.refusal-checks { margin-top: var(--s3); overflow-x: auto; }
+.refusal-checks table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.refusal-checks caption { text-align: left; font-weight: 600; padding-bottom: var(--s2); }
+.refusal-checks :is(th, td) { text-align: left; vertical-align: top; padding: 6px; border-bottom: 1px solid var(--border); white-space: pre-wrap; }
+.refusal-guidance { margin-top: var(--s3); white-space: pre-wrap; }
+
 .op-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--s3) var(--s5); }
 .op-facts dt { margin: 0 0 3px; color: var(--text-muted); font-size: var(--fs-small); }
 .op-facts dd { margin: 0; font-weight: 600; }
